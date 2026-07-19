@@ -169,6 +169,7 @@ class TestMicroPythonCsv(unittest.TestCase):
 
         self.assertTrue(isinstance(csv.excel(), csv.Dialect))
         self.assertTrue(isinstance(csv.excel_tab(), csv.Dialect))
+        self.assertTrue(isinstance(csv.unix_dialect(), csv.Dialect))
         self.assertEqual(csv.excel.delimiter, ",")
         self.assertEqual(csv.excel.quotechar, '"')
         self.assertIs(csv.excel.doublequote, True)
@@ -176,6 +177,74 @@ class TestMicroPythonCsv(unittest.TestCase):
         self.assertEqual(csv.excel.lineterminator, "\r\n")
         self.assertEqual(csv.excel.quoting, csv.QUOTE_MINIMAL)
         self.assertEqual(csv.excel_tab.delimiter, "\t")
+        self.assertEqual(csv.unix_dialect.delimiter, ",")
+        self.assertEqual(csv.unix_dialect.quotechar, '"')
+        self.assertIs(csv.unix_dialect.doublequote, True)
+        self.assertIs(csv.unix_dialect.skipinitialspace, False)
+        self.assertEqual(csv.unix_dialect.lineterminator, "\n")
+        self.assertEqual(csv.unix_dialect.quoting, csv.QUOTE_ALL)
+        self.assertEqual(
+            sorted(csv.list_dialects()), ["excel", "excel-tab", "unix"]
+        )
+
+    def test_dialect_registry_lifecycle_and_snapshots(self):
+        class Semicolon(csv.excel):
+            delimiter = ";"
+            lineterminator = "\n"
+
+        name = "micropython-test"
+        self.assertRaises(csv.Error, csv.get_dialect, name)
+        try:
+            self.assertIsNone(csv.register_dialect(name, Semicolon))
+            registered = csv.get_dialect(name)
+            self.assertIs(registered, csv.get_dialect(name))
+            self.assertIs(registered, csv.reader([], name).dialect)
+            self.assertEqual(registered.delimiter, ";")
+            self.assertEqual(registered.lineterminator, "\n")
+
+            names = csv.list_dialects()
+            names.remove(name)
+            self.assertTrue(name in csv.list_dialects())
+
+            Semicolon.delimiter = "|"
+            self.assertEqual(registered.delimiter, ";")
+            self.assertRaises(
+                AttributeError, setattr, registered, "delimiter", "|"
+            )
+            self.assertRaises(
+                AttributeError, delattr, registered, "delimiter"
+            )
+
+            sink = _RecordingSink(self)
+            csv.writer(sink, name).writerow(["a", "b"])
+            self.assertEqual(sink.value(), "a;b\n")
+            self.assertEqual(_read(["a;b\n"], name), [["a", "b"]])
+
+            self.assertIsNone(csv.register_dialect(name, registered))
+            self.assertIs(csv.get_dialect(name), registered)
+
+            self.assertIsNone(
+                csv.register_dialect(name, delimiter="|")
+            )
+            replacement = csv.get_dialect(name)
+            self.assertTrue(replacement is not registered)
+            self.assertEqual(replacement.delimiter, "|")
+            self.assertEqual(registered.delimiter, ";")
+
+            self.assertRaises(
+                TypeError,
+                csv.register_dialect,
+                name,
+                replacement,
+                badargument=None,
+            )
+            self.assertIs(csv.get_dialect(name), replacement)
+        finally:
+            if name in csv.list_dialects():
+                self.assertIsNone(csv.unregister_dialect(name))
+
+        self.assertRaises(csv.Error, csv.get_dialect, name)
+        self.assertRaises(csv.Error, csv.unregister_dialect, name)
 
     def test_quote_strings_and_quote_notnull_value_classification(self):
         class DelimitedValue:

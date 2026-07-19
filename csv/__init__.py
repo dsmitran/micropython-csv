@@ -51,26 +51,54 @@ _DIALECT_ATTRIBUTES = (
     "strict",
 )
 
+_DEFAULT_DIALECT_VALUES = (
+    ",",
+    '"',
+    None,
+    True,
+    False,
+    "\r\n",
+    QUOTE_MINIMAL,
+    False,
+)
+
 
 class Error(Exception):
     """Raised when CSV data or configuration is invalid."""
 
 
 class Dialect:
-    """Container for CSV formatting parameters."""
+    """Base class for CSV formatting parameter definitions."""
 
-    delimiter = ","
-    quotechar = '"'
+    _name = ""
+    _valid = False
+    delimiter = None
+    quotechar = None
     escapechar = None
-    doublequote = True
-    skipinitialspace = False
-    lineterminator = "\r\n"
-    quoting = QUOTE_MINIMAL
-    strict = False
+    doublequote = None
+    skipinitialspace = None
+    lineterminator = None
+    quoting = None
+
+    def __init__(self):
+        if self.__class__ is not Dialect:
+            self._valid = True
+        try:
+            values = _dialect_values(self)
+            _validate_dialect(values)
+        except TypeError as exception:
+            raise Error(str(exception))
 
 
 class excel(Dialect):
     """The default comma-separated, CRLF-terminated dialect."""
+
+    delimiter = ","
+    quotechar = '"'
+    doublequote = True
+    skipinitialspace = False
+    lineterminator = "\r\n"
+    quoting = QUOTE_MINIMAL
 
 
 class excel_tab(excel):
@@ -79,16 +107,61 @@ class excel_tab(excel):
     delimiter = "\t"
 
 
+class unix_dialect(Dialect):
+    """The comma-separated, LF-terminated Unix dialect."""
+
+    delimiter = ","
+    quotechar = '"'
+    doublequote = True
+    skipinitialspace = False
+    lineterminator = "\n"
+    quoting = QUOTE_ALL
+
+
 class _Dialect(Dialect):
     def __init__(self, values):
-        self.delimiter = values["delimiter"]
-        self.quotechar = values["quotechar"]
-        self.escapechar = values["escapechar"]
-        self.doublequote = values["doublequote"]
-        self.skipinitialspace = values["skipinitialspace"]
-        self.lineterminator = values["lineterminator"]
-        self.quoting = values["quoting"]
-        self.strict = values["strict"]
+        self._values = (
+            values["delimiter"],
+            values["quotechar"],
+            values["escapechar"],
+            values["doublequote"],
+            values["skipinitialspace"],
+            values["lineterminator"],
+            values["quoting"],
+            values["strict"],
+        )
+
+    @property
+    def delimiter(self):
+        return self._values[0]
+
+    @property
+    def quotechar(self):
+        return self._values[1]
+
+    @property
+    def escapechar(self):
+        return self._values[2]
+
+    @property
+    def doublequote(self):
+        return self._values[3]
+
+    @property
+    def skipinitialspace(self):
+        return self._values[4]
+
+    @property
+    def lineterminator(self):
+        return self._values[5]
+
+    @property
+    def quoting(self):
+        return self._values[6]
+
+    @property
+    def strict(self):
+        return self._values[7]
 
 
 def _one_character(name, value, allow_none):
@@ -153,23 +226,74 @@ def _validate_dialect(values):
     values["strict"] = bool(values["strict"])
 
 
-def _resolve_dialect(dialect, fmtparams):
-    if isinstance(dialect, str):
-        if dialect == "excel":
-            source = excel
-        elif dialect == "excel-tab":
-            source = excel_tab
-        else:
-            raise Error("unknown dialect")
-    else:
-        source = dialect
+def _dialect_values(source):
+    values = {}
+    index = 0
+    while index < len(_DIALECT_ATTRIBUTES):
+        name = _DIALECT_ATTRIBUTES[index]
+        values[name] = getattr(source, name, _DEFAULT_DIALECT_VALUES[index])
+        index += 1
+    return values
 
-    if source is None:
+
+_DIALECTS = {}
+
+
+def get_dialect(name):
+    """Return the immutable dialect snapshot registered under *name*."""
+
+    try:
+        return _DIALECTS[name]
+    except KeyError:
         raise Error("unknown dialect")
 
-    values = {}
-    for name in _DIALECT_ATTRIBUTES:
-        values[name] = getattr(source, name, getattr(excel, name))
+
+def list_dialects():
+    """Return a new list containing all registered dialect names."""
+
+    return list(_DIALECTS.keys())
+
+
+def unregister_dialect(name):
+    """Remove a named dialect from the process-local registry."""
+
+    try:
+        del _DIALECTS[name]
+    except KeyError:
+        raise Error("unknown dialect")
+    return None
+
+
+def register_dialect(name, dialect="excel", **fmtparams):
+    """Validate and register an immutable snapshot of a dialect."""
+
+    if not isinstance(name, str):
+        raise TypeError("dialect name must be a string")
+
+    snapshot = _resolve_dialect_for_use(dialect, fmtparams)
+    _DIALECTS[name] = snapshot
+    return None
+
+
+def _resolve_dialect(dialect, fmtparams):
+    return _resolve_dialect_for_use(dialect, fmtparams)
+
+
+def _resolve_dialect_for_use(dialect, fmtparams):
+    if dialect is None:
+        source = get_dialect("excel")
+        if not fmtparams:
+            return source
+    elif isinstance(dialect, str):
+        source = get_dialect(dialect)
+        if not fmtparams:
+            return source
+    else:
+        source = dialect
+        if isinstance(source, _Dialect) and not fmtparams:
+            return source
+
+    values = _dialect_values(source)
 
     for name in fmtparams:
         if name not in _DIALECT_ATTRIBUTES:
@@ -178,6 +302,11 @@ def _resolve_dialect(dialect, fmtparams):
 
     _validate_dialect(values)
     return _Dialect(values)
+
+
+register_dialect("excel", excel)
+register_dialect("excel-tab", excel_tab)
+register_dialect("unix", unix_dialect)
 
 
 def field_size_limit(*args):

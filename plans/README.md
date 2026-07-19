@@ -10,3 +10,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [004 — MicroPython `unittest` Test Suite](004-unittest-test-suite.md) | Implemented |
 | [005 — Source-Faithful CPython CSV Suite](005-source-faithful-cpython-csv-suite.md) | Implemented |
 | [006 — `QUOTE_STRINGS` and `QUOTE_NOTNULL`](006-quote-strings-notnull.md) | Implemented |
+| [007 — Dialect Registry and Unix Dialect](007-dialect-registry-unix.md) | Implemented |

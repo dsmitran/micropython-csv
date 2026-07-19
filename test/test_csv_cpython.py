@@ -137,7 +137,12 @@ class Test_Csv(unittest.TestCase):
         self.assertEqual(obj.dialect.quoting, csv.QUOTE_MINIMAL)
         self.assertIs(obj.dialect.skipinitialspace, False)
         self.assertIs(obj.dialect.strict, False)
-        # MicroPython: dialect attribute immutability is not part of this port.
+        # Try deleting or changing attributes (they are read-only)
+        self.assertRaises(AttributeError, delattr, obj.dialect, 'delimiter')
+        self.assertRaises(AttributeError, setattr, obj.dialect, 'delimiter', ':')
+        self.assertRaises(AttributeError, delattr, obj.dialect, 'quoting')
+        self.assertRaises(AttributeError, setattr, obj.dialect,
+                          'quoting', None)
 
     def test_reader_attrs(self):
         self._test_default_attrs(csv.reader, [])
@@ -590,19 +595,81 @@ class Test_Csv(unittest.TestCase):
 
 class TestDialectRegistry(unittest.TestCase):
     def test_registry_badargs(self):
-        self.skipTest("dialect registry APIs are unavailable")
+        self.assertRaises(TypeError, csv.list_dialects, None)
+        self.assertRaises(TypeError, csv.get_dialect)
+        self.assertRaises(csv.Error, csv.get_dialect, None)
+        self.assertRaises(csv.Error, csv.get_dialect, "nonesuch")
+        self.assertRaises(TypeError, csv.unregister_dialect)
+        self.assertRaises(csv.Error, csv.unregister_dialect, None)
+        self.assertRaises(csv.Error, csv.unregister_dialect, "nonesuch")
+        self.assertRaises(TypeError, csv.register_dialect, None)
+        self.assertRaises(TypeError, csv.register_dialect, None, None)
+        self.assertRaises(TypeError, csv.register_dialect, "nonesuch", 0, 0)
+        self.assertRaises(TypeError, csv.register_dialect, "nonesuch",
+                          badargument=None)
+        self.assertRaises(TypeError, csv.register_dialect, "nonesuch",
+                          quoting=None)
+        self.assertRaises(TypeError, csv.register_dialect, [])
 
     def test_registry(self):
-        self.skipTest("dialect registry APIs are unavailable")
+        class myexceltsv(csv.excel):
+            delimiter = "\t"
+        name = "myexceltsv"
+        expected_dialects = csv.list_dialects() + [name]
+        expected_dialects.sort()
+        csv.register_dialect(name, myexceltsv)
+        # MicroPython: unittest has no addCleanup; clean up explicitly.
+        try:
+            self.assertEqual(csv.get_dialect(name).delimiter, '\t')
+            got_dialects = sorted(csv.list_dialects())
+            self.assertEqual(expected_dialects, got_dialects)
+        finally:
+            csv.unregister_dialect(name)
 
     def test_register_kwargs(self):
-        self.skipTest("dialect registry APIs are unavailable")
+        name = 'fedcba'
+        csv.register_dialect(name, delimiter=';')
+        # MicroPython: unittest has no addCleanup; clean up explicitly.
+        try:
+            self.assertEqual(csv.get_dialect(name).delimiter, ';')
+            self.assertEqual([['X', 'Y', 'Z']], list(csv.reader(['X;Y;Z'], name)))
+        finally:
+            csv.unregister_dialect(name)
 
     def test_register_kwargs_override(self):
-        self.skipTest("dialect registry APIs are unavailable")
+        class mydialect(csv.Dialect):
+            delimiter = "\t"
+            quotechar = '"'
+            doublequote = True
+            skipinitialspace = False
+            lineterminator = '\r\n'
+            quoting = csv.QUOTE_MINIMAL
+
+        name = 'test_dialect'
+        csv.register_dialect(name, mydialect,
+                             delimiter=';',
+                             quotechar="'",
+                             doublequote=False,
+                             skipinitialspace=True,
+                             lineterminator='\n',
+                             quoting=csv.QUOTE_ALL)
+        # MicroPython: unittest has no addCleanup; clean up explicitly.
+        try:
+            # Ensure that kwargs do override attributes of a dialect class:
+            dialect = csv.get_dialect(name)
+            self.assertEqual(dialect.delimiter, ';')
+            self.assertEqual(dialect.quotechar, "'")
+            self.assertEqual(dialect.doublequote, False)
+            self.assertEqual(dialect.skipinitialspace, True)
+            self.assertEqual(dialect.lineterminator, '\n')
+            self.assertEqual(dialect.quoting, csv.QUOTE_ALL)
+        finally:
+            csv.unregister_dialect(name)
 
     def test_incomplete_dialect(self):
-        self.skipTest("dialect registry validation is unavailable")
+        class myexceltsv(csv.Dialect):
+            delimiter = "\t"
+        self.assertRaises(csv.Error, myexceltsv)
 
     def test_space_dialect(self):
         class space(csv.excel):
@@ -631,6 +698,8 @@ class TestDialectRegistry(unittest.TestCase):
             delimiter = "\t"
         class testB(csv.excel):
             delimiter = ":"
+        class testC(csv.excel):
+            delimiter = "|"
         class testUni(csv.excel):
             delimiter = "\u039B"
 
@@ -638,15 +707,21 @@ class TestDialectRegistry(unittest.TestCase):
             # A class to pass as dialect but with no dialect attributes.
             pass
 
-        # MicroPython: omit dialect=None and registry-name cases.
-        self.compare_dialect_123("1,2,3\r\n")
-        self.compare_dialect_123("1,2,3\r\n", dialect=unspecified)
-        self.compare_dialect_123("1\t2\t3\r\n", testA)
-        self.compare_dialect_123("1:2:3\r\n", dialect=testB())
-        self.compare_dialect_123("1;2;3\r\n", dialect=testA,
-                                 delimiter=';')
-        self.compare_dialect_123("1\u039B2\u039B3\r\n",
-                                 dialect=testUni)
+        csv.register_dialect('testC', testC)
+        try:
+            self.compare_dialect_123("1,2,3\r\n")
+            self.compare_dialect_123("1,2,3\r\n", dialect=None)
+            self.compare_dialect_123("1,2,3\r\n", dialect=unspecified)
+            self.compare_dialect_123("1\t2\t3\r\n", testA)
+            self.compare_dialect_123("1:2:3\r\n", dialect=testB())
+            self.compare_dialect_123("1|2|3\r\n", dialect='testC')
+            self.compare_dialect_123("1;2;3\r\n", dialect=testA,
+                                     delimiter=';')
+            self.compare_dialect_123("1\u039B2\u039B3\r\n",
+                                     dialect=testUni)
+
+        finally:
+            csv.unregister_dialect('testC')
 
     def test_copy(self):
         self.skipTest("copy behavior for registered dialects is unavailable")
@@ -780,13 +855,8 @@ class TestEscapedExcel(TestCsvBase):
     def test_read_escape_fieldsep(self):
         self.readerAssertEqual('abc\\,def\r\n', [['abc,def']])
 
-class UnixDialect(csv.excel):
-    # MicroPython: local equivalent replaces the named Unix dialect.
-    lineterminator = '\n'
-    quoting = csv.QUOTE_ALL
-
 class TestDialectUnix(TestCsvBase):
-    dialect = UnixDialect()
+    dialect = 'unix'
 
     def test_simple_writer(self):
         self.writerAssertEqual([[1, 'abc def', 'abc']], '"1","abc def","abc"\n')
@@ -1045,37 +1115,36 @@ class TestDialectValidity(unittest.TestCase):
             skipinitialspace = True
             lineterminator = '\r\n'
             quoting = csv.QUOTE_NONE
-        # MicroPython: dialect validation occurs through reader or writer.
-        d = csv.reader([], mydialect).dialect
+        d = mydialect()
         self.assertEqual(d.quoting, csv.QUOTE_NONE)
 
         mydialect.quoting = None
-        self.assertRaises(TypeError, csv.reader, [], mydialect)
+        self.assertRaises(csv.Error, mydialect)
 
         mydialect.quoting = 42
         # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.doublequote = True
         mydialect.quoting = csv.QUOTE_ALL
         mydialect.quotechar = '"'
-        d = csv.reader([], mydialect).dialect
+        d = mydialect()
         self.assertEqual(d.quoting, csv.QUOTE_ALL)
         self.assertEqual(d.quotechar, '"')
         self.assertTrue(d.doublequote)
 
         mydialect.quotechar = ""
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.quotechar = "''"
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.quotechar = 4
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
     def test_delimiter(self):
         class mydialect(csv.Dialect):
@@ -1085,30 +1154,29 @@ class TestDialectValidity(unittest.TestCase):
             skipinitialspace = True
             lineterminator = '\r\n'
             quoting = csv.QUOTE_NONE
-        # MicroPython: dialect validation occurs through reader or writer.
-        d = csv.reader([], mydialect).dialect
+        d = mydialect()
         self.assertEqual(d.delimiter, ";")
 
         mydialect.delimiter = ":::"
         # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.delimiter = ""
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.delimiter = b","
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.delimiter = 4
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.delimiter = None
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
     def test_escapechar(self):
         class mydialect(csv.Dialect):
@@ -1118,26 +1186,25 @@ class TestDialectValidity(unittest.TestCase):
             skipinitialspace = True
             lineterminator = '\r\n'
             quoting = csv.QUOTE_NONE
-        # MicroPython: dialect validation occurs through reader or writer.
-        d = csv.reader([], mydialect).dialect
+        d = mydialect()
         self.assertEqual(d.escapechar, "\\")
 
         mydialect.escapechar = ""
         # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.escapechar = "**"
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.escapechar = b"*"
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.escapechar = 4
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
     def test_lineterminator(self):
         class mydialect(csv.Dialect):
@@ -1147,22 +1214,21 @@ class TestDialectValidity(unittest.TestCase):
             skipinitialspace = True
             lineterminator = '\r\n'
             quoting = csv.QUOTE_NONE
-        # MicroPython: dialect validation occurs through reader or writer.
-        d = csv.reader([], mydialect).dialect
+        d = mydialect()
         self.assertEqual(d.lineterminator, '\r\n')
 
         mydialect.lineterminator = ":::"
-        d = csv.reader([], mydialect).dialect
+        d = mydialect()
         self.assertEqual(d.lineterminator, ":::")
 
         mydialect.lineterminator = 4
         # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
         mydialect.lineterminator = None
-        with self.assertRaises(TypeError):
-            csv.reader([], mydialect)
+        with self.assertRaises(csv.Error):
+            mydialect()
 
     def test_invalid_chars(self):
         def create_invalid(field_name, value, **kwargs):
@@ -1174,16 +1240,14 @@ class TestDialectValidity(unittest.TestCase):
             setattr(mydialect, field_name, value)
             for field_name, value in kwargs.items():
                 setattr(mydialect, field_name, value)
-            # MicroPython: dialect validation occurs through reader.
-            csv.reader([], mydialect)
+            d = mydialect()
 
         for field_name in ("delimiter", "escapechar", "quotechar"):
             with self.subTest(field_name=field_name):
-                # MicroPython: invalid types and lengths raise TypeError.
-                self.assertRaises(TypeError, create_invalid, field_name, "")
-                self.assertRaises(TypeError, create_invalid, field_name, "abc")
-                self.assertRaises(TypeError, create_invalid, field_name, b'x')
-                self.assertRaises(TypeError, create_invalid, field_name, 5)
+                self.assertRaises(csv.Error, create_invalid, field_name, "")
+                self.assertRaises(csv.Error, create_invalid, field_name, "abc")
+                self.assertRaises(csv.Error, create_invalid, field_name, b'x')
+                self.assertRaises(csv.Error, create_invalid, field_name, 5)
                 self.assertRaises(ValueError, create_invalid, field_name, "\n")
                 self.assertRaises(ValueError, create_invalid, field_name, "\r")
                 if field_name != "delimiter":

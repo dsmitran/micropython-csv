@@ -52,10 +52,23 @@ with open("readings.txt", "r") as source:
         print(row)
 ```
 
-The built-in dialect names are `"excel"` and `"excel-tab"`. A `Dialect`
+The built-in dialect names are `"excel"`, `"excel-tab"`, and `"unix"`. The
+Unix dialect uses `\n` record terminators and quotes every field. A `Dialect`
 class or instance can also be supplied. Supported formatting parameters are
 `delimiter`, `quotechar`, `escapechar`, `doublequote`, `skipinitialspace`,
-`lineterminator`, `quoting`, and `strict`.
+`lineterminator`, `quoting`, and `strict`. Passing `dialect=None` selects the
+Excel defaults.
+
+Register a reusable named dialect with `register_dialect()` and pass its name
+to `reader()` or `writer()`:
+
+```python
+csv.register_dialect("pipes", delimiter="|", lineterminator="\n")
+
+with open("readings.txt", "r") as source:
+    for row in csv.reader(source, "pipes"):
+        print(row)
+```
 
 ## Supported API
 
@@ -80,7 +93,15 @@ class or instance can also be supplied. Supported formatting parameters are
   Missing keys use `restval`; unexpected keys raise an error unless
   `extrasaction="ignore"`. It provides `writeheader()`, `writerow()`, and
   `writerows()` and exposes its constructor settings.
-- `Dialect`, `excel`, `excel_tab`, and `Error`.
+- `register_dialect(name, dialect="excel", **fmtparams)` validates and stores
+  an immutable snapshot under `name`. Formatting parameters override values
+  inherited from the supplied dialect.
+- `unregister_dialect(name)` removes a registered name. `get_dialect(name)`
+  returns its immutable snapshot, and `list_dialects()` returns a fresh list of
+  the currently registered names.
+- `Dialect`, `excel`, `excel_tab`, `unix_dialect`, and `Error`. The built-in
+  classes are available through the registered names `"excel"`, `"excel-tab"`,
+  and `"unix"`.
 - `QUOTE_MINIMAL`, `QUOTE_ALL`, `QUOTE_NONNUMERIC`, `QUOTE_NONE`,
   `QUOTE_STRINGS`, and `QUOTE_NOTNULL`.
 - `field_size_limit()` reads or changes the maximum field length. The default
@@ -96,6 +117,11 @@ instead of constructing a complete encoded record. A returned row and its
 dictionary must still fit in RAM, and fields longer than the configured limit
 are rejected. See MicroPython's [constrained-memory guidance][constrained] for
 additional deployment techniques.
+
+The dialect registry is process-local and retains one fixed-size immutable
+snapshot per registered name. Registry storage therefore grows linearly with
+the number of names retained and is released when a name is unregistered.
+
 On especially small targets, precompile the package to `.mpy` or freeze it into
 the firmware so its bytecode can be loaded with less heap pressure.
 
@@ -108,8 +134,10 @@ caller's responsibility.
 | Custom delimiters, quoting, escaping, and strict parsing | Supported |
 | `DictReader` and `DictWriter` | Supported |
 | `QUOTE_STRINGS` and `QUOTE_NOTNULL` | Supported |
-| Dialect registration functions and `Sniffer` | Not included |
-| `unix_dialect` | Not included |
+| Dialect registration and immutable named snapshots | Supported |
+| `unix_dialect` and the `"unix"` registered name | Supported |
+| `Sniffer` | Not included |
+| Dialect copy and pickle behavior | Not included |
 | Exact CPython exception wording and every edge case | Not guaranteed |
 
 ## Tests
