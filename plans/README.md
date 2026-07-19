@@ -9,3 +9,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [003 — Source-Faithful CPython CSV Test Port](003-cpython-csv-test-port.md) | Implemented |
 | [004 — MicroPython `unittest` Test Suite](004-unittest-test-suite.md) | Implemented |
 | [005 — Source-Faithful CPython CSV Suite](005-source-faithful-cpython-csv-suite.md) | Implemented |
+| [006 — `QUOTE_STRINGS` and `QUOTE_NOTNULL`](006-quote-strings-notnull.md) | Implemented |

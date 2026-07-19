@@ -247,7 +247,10 @@ class Test_Csv(unittest.TestCase):
                          quoting = csv.QUOTE_ALL)
         self._write_test(['a\nb',1], '"a\nb","1"',
                          quoting = csv.QUOTE_ALL)
-        # MicroPython: QUOTE_STRINGS and QUOTE_NOTNULL are unavailable.
+        self._write_test(['a','',None,1], '"a","",,1',
+                         quoting = csv.QUOTE_STRINGS)
+        self._write_test(['a','',None,1], '"a","",,"1"',
+                         quoting = csv.QUOTE_NOTNULL)
 
     def test_write_escape(self):
         self._write_test(['a',1,'p,q'], 'a,1,"p,q"',
@@ -339,9 +342,12 @@ class Test_Csv(unittest.TestCase):
         self._write_test((), '')
         self._write_test([''], '""')
         self._write_error_test(csv.Error, [''], quoting=csv.QUOTE_NONE)
-        # MicroPython: QUOTE_STRINGS and QUOTE_NOTNULL are unavailable.
+        self._write_test([''], '""', quoting=csv.QUOTE_STRINGS)
+        self._write_test([''], '""', quoting=csv.QUOTE_NOTNULL)
         self._write_test([None], '""')
         self._write_error_test(csv.Error, [None], quoting=csv.QUOTE_NONE)
+        self._write_error_test(csv.Error, [None], quoting=csv.QUOTE_STRINGS)
+        self._write_error_test(csv.Error, [None], quoting=csv.QUOTE_NOTNULL)
         self._write_test(['', ''], ',')
         self._write_test([None, None], ',')
 
@@ -361,8 +367,13 @@ class Test_Csv(unittest.TestCase):
         self._write_error_test(csv.Error, ['', ''],
                                delimiter=' ', skipinitialspace=True,
                                quoting=csv.QUOTE_NONE)
-        # MicroPython: omit QUOTE_STRINGS and QUOTE_NOTNULL subcases.
-        for quoting in (csv.QUOTE_NONE,):
+        for quoting in csv.QUOTE_STRINGS, csv.QUOTE_NOTNULL:
+            self._write_test(['', ''], '"" ""', delimiter=' ', skipinitialspace=False,
+                             quoting=quoting)
+            self._write_test(['', ''], '"" ""', delimiter=' ', skipinitialspace=True,
+                             quoting=quoting)
+
+        for quoting in csv.QUOTE_NONE, csv.QUOTE_STRINGS, csv.QUOTE_NOTNULL:
             self._write_test([None, None], ' ', delimiter=' ', skipinitialspace=False,
                              quoting=quoting)
             self._write_error_test(csv.Error, [None, None],
@@ -448,19 +459,32 @@ class Test_Csv(unittest.TestCase):
         # will this fail where locale uses comma for decimals?
         self._read_test([',3,"5",7.3, 9'], [['', 3, '5', 7.3, 9]],
                         quoting=csv.QUOTE_NONNUMERIC)
-        # MicroPython: QUOTE_STRINGS and QUOTE_NOTNULL are unavailable.
+        self._read_test([',3,"5",7.3, 9'], [[None, '3', '5', '7.3', ' 9']],
+                        quoting=csv.QUOTE_NOTNULL)
+        self._read_test([',3,"5",7.3, 9'], [[None, 3, '5', 7.3, 9]],
+                        quoting=csv.QUOTE_STRINGS)
 
         self._read_test([',,"",'], [['', '', '', '']])
         self._read_test([',,"",'], [['', '', '', '']],
                         quoting=csv.QUOTE_NONNUMERIC)
+        self._read_test([',,"",'], [[None, None, '', None]],
+                        quoting=csv.QUOTE_NOTNULL)
+        self._read_test([',,"",'], [[None, None, '', None]],
+                        quoting=csv.QUOTE_STRINGS)
+
         self._read_test(['"a\nb", 7'], [['a\nb', ' 7']])
         self.assertRaises(ValueError, self._read_test,
                           ['abc,3'], [[]],
                           quoting=csv.QUOTE_NONNUMERIC)
+        self.assertRaises(ValueError, self._read_test,
+                          ['abc,3'], [[]],
+                          quoting=csv.QUOTE_STRINGS)
         self._read_test(['1,@,3,@,5'], [['1', ',3,', '5']], quotechar='@')
         self._read_test(['1,\0,3,\0,5'], [['1', ',3,', '5']], quotechar='\0')
         self._read_test(['1\\.5,\\.5,.5'], [[1.5, 0.5, 0.5]],
                         quoting=csv.QUOTE_NONNUMERIC, escapechar='\\')
+        self._read_test(['1\\.5,\\.5,"\\.5"'], [[1.5, 0.5, ".5"]],
+                        quoting=csv.QUOTE_STRINGS, escapechar='\\')
 
     def test_read_skipinitialspace(self):
         self._read_test(['no space, space,  spaces,\ttab'],
@@ -469,7 +493,12 @@ class Test_Csv(unittest.TestCase):
         self._read_test([' , , '],
                         [['', '', '']],
                         skipinitialspace=True)
-        # MicroPython: QUOTE_STRINGS and QUOTE_NOTNULL are unavailable.
+        self._read_test([' , , '],
+                        [[None, None, None]],
+                        skipinitialspace=True, quoting=csv.QUOTE_NOTNULL)
+        self._read_test([' , , '],
+                        [[None, None, None]],
+                        skipinitialspace=True, quoting=csv.QUOTE_STRINGS)
 
     def test_read_space_delimiter(self):
         self._read_test(['a   b', '  a  ', '  ', ''],

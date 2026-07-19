@@ -16,6 +16,8 @@ QUOTE_MINIMAL = const(0)
 QUOTE_ALL = const(1)
 QUOTE_NONNUMERIC = const(2)
 QUOTE_NONE = const(3)
+QUOTE_STRINGS = const(4)
+QUOTE_NOTNULL = const(5)
 
 try:
     _NUMERIC_TYPES = (int, float, complex)
@@ -118,6 +120,8 @@ def _validate_dialect(values):
         QUOTE_ALL,
         QUOTE_NONNUMERIC,
         QUOTE_NONE,
+        QUOTE_STRINGS,
+        QUOTE_NOTNULL,
     ):
         raise TypeError("bad quoting value")
     if quotechar is None and quoting != QUOTE_NONE:
@@ -240,8 +244,17 @@ class _Reader:
         del self._field_parts[:]
         self._field_length = 0
 
-        if unquoted and self.dialect.quoting == QUOTE_NONNUMERIC and value:
-            value = float(value)
+        if unquoted:
+            if self.dialect.quoting == QUOTE_STRINGS:
+                if value:
+                    value = float(value)
+                else:
+                    value = None
+            elif self.dialect.quoting == QUOTE_NOTNULL:
+                if not value:
+                    value = None
+            elif self.dialect.quoting == QUOTE_NONNUMERIC and value:
+                value = float(value)
         row.append(value)
 
     def __next__(self):
@@ -450,6 +463,10 @@ class _Writer:
             quoted = True
         elif self.dialect.quoting == QUOTE_NONNUMERIC:
             quoted = not isinstance(value, _NUMERIC_TYPES)
+        elif self.dialect.quoting == QUOTE_STRINGS:
+            quoted = isinstance(value, str)
+        elif self.dialect.quoting == QUOTE_NOTNULL:
+            quoted = value is not None
         else:
             quoted = False
 
@@ -463,7 +480,10 @@ class _Writer:
             and self.dialect.delimiter == " "
             and self.dialect.skipinitialspace
         ):
-            if self.dialect.quoting == QUOTE_NONE:
+            if self.dialect.quoting == QUOTE_NONE or (
+                value is None
+                and self.dialect.quoting in (QUOTE_STRINGS, QUOTE_NOTNULL)
+            ):
                 raise Error("empty field must be quoted")
             quoted = True
 
@@ -551,6 +571,7 @@ class _Writer:
                     return self._write_total
                 return None
 
+            first_is_none = first_value is None
             first_text, first_quoted = self._field_details(first_value, False)
             del first_value
 
@@ -568,7 +589,10 @@ class _Writer:
                 try:
                     second_value = next(row_iterator)
                 except StopIteration:
-                    if self.dialect.quoting == QUOTE_NONE:
+                    if self.dialect.quoting == QUOTE_NONE or (
+                        first_is_none
+                        and self.dialect.quoting in (QUOTE_STRINGS, QUOTE_NOTNULL)
+                    ):
                         raise Error("single empty field record must be quoted")
                     self._write_prepared(first_text, True, True)
                     del first_text

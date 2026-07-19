@@ -61,10 +61,15 @@ class or instance can also be supplied. Supported formatting parameters are
 
 - `reader(csvfile, dialect="excel", **fmtparams)` returns an iterator of field
   lists and exposes `dialect` and the physical-input `line_num`. With
-  `QUOTE_NONNUMERIC`, unquoted fields are converted to `float`.
+  `QUOTE_NONNUMERIC`, unquoted fields are converted to `float`. With
+  `QUOTE_STRINGS`, nonempty unquoted fields are converted to `float` and empty
+  unquoted fields become `None`. With `QUOTE_NOTNULL`, empty unquoted fields
+  become `None` while other fields remain strings.
 - `writer(csvfile, dialect="excel", **fmtparams)` provides `writerow()` and
   `writerows()`. It writes `None` as an empty field and applies `str()` to
-  non-string values.
+  non-string values. `QUOTE_STRINGS` selects strings for unconditional quoting;
+  `QUOTE_NOTNULL` selects every value except `None`. Delimiters, quotes, and
+  line-ending characters still trigger normal structural quoting.
 - `DictReader(csvfile, fieldnames=None, restkey=None, restval=None,
   dialect="excel", **fmtparams)` returns rows as dictionaries. Without
   `fieldnames`, the first record supplies the keys. Extra columns are collected
@@ -76,7 +81,8 @@ class or instance can also be supplied. Supported formatting parameters are
   `extrasaction="ignore"`. It provides `writeheader()`, `writerow()`, and
   `writerows()` and exposes its constructor settings.
 - `Dialect`, `excel`, `excel_tab`, and `Error`.
-- `QUOTE_MINIMAL`, `QUOTE_ALL`, `QUOTE_NONNUMERIC`, and `QUOTE_NONE`.
+- `QUOTE_MINIMAL`, `QUOTE_ALL`, `QUOTE_NONNUMERIC`, `QUOTE_NONE`,
+  `QUOTE_STRINGS`, and `QUOTE_NOTNULL`.
 - `field_size_limit()` reads or changes the maximum field length. The default
   is 1024 characters; setting a nonnegative limit returns the previous value.
 
@@ -101,8 +107,9 @@ caller's responsibility.
 | RFC 4180 records, quoted fields, doubled quotes, multiline fields | Supported |
 | Custom delimiters, quoting, escaping, and strict parsing | Supported |
 | `DictReader` and `DictWriter` | Supported |
+| `QUOTE_STRINGS` and `QUOTE_NOTNULL` | Supported |
 | Dialect registration functions and `Sniffer` | Not included |
-| `unix_dialect`, `QUOTE_STRINGS`, and `QUOTE_NOTNULL` | Not included |
+| `unix_dialect` | Not included |
 | Exact CPython exception wording and every edge case | Not guaranteed |
 
 ## Tests

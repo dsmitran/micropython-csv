@@ -164,6 +164,8 @@ class TestMicroPythonCsv(unittest.TestCase):
         self.assertEqual(csv.QUOTE_ALL, 1)
         self.assertEqual(csv.QUOTE_NONNUMERIC, 2)
         self.assertEqual(csv.QUOTE_NONE, 3)
+        self.assertEqual(csv.QUOTE_STRINGS, 4)
+        self.assertEqual(csv.QUOTE_NOTNULL, 5)
 
         self.assertTrue(isinstance(csv.excel(), csv.Dialect))
         self.assertTrue(isinstance(csv.excel_tab(), csv.Dialect))
@@ -174,6 +176,58 @@ class TestMicroPythonCsv(unittest.TestCase):
         self.assertEqual(csv.excel.lineterminator, "\r\n")
         self.assertEqual(csv.excel.quoting, csv.QUOTE_MINIMAL)
         self.assertEqual(csv.excel_tab.delimiter, "\t")
+
+    def test_quote_strings_and_quote_notnull_value_classification(self):
+        class DelimitedValue:
+            def __str__(self):
+                return "a,b"
+
+        class EmptyValue:
+            def __str__(self):
+                return ""
+
+        values = [None, "", 1, 2.5, True, "text"]
+
+        sink = _RecordingSink(self)
+        csv.writer(sink, quoting=csv.QUOTE_STRINGS).writerow(values)
+        self.assertEqual(
+            sink.value(), ',"",1,2.5,True,"text"\r\n'
+        )
+
+        sink = _RecordingSink(self)
+        csv.writer(sink, quoting=csv.QUOTE_NOTNULL).writerow(values)
+        self.assertEqual(
+            sink.value(), ',"","1","2.5","True","text"\r\n'
+        )
+
+        strings = _read(
+            [',"","1",2.5\r\n'], quoting=csv.QUOTE_STRINGS
+        )
+        self.assertEqual(strings, [[None, "", "1", 2.5]])
+        self.assertTrue(isinstance(strings[0][3], float))
+        self.assertRaises(
+            ValueError,
+            lambda: _read(["True\r\n"], quoting=csv.QUOTE_STRINGS),
+        )
+
+        self.assertEqual(
+            _read(
+                [',"",1,2.5,True\r\n'],
+                quoting=csv.QUOTE_NOTNULL,
+            ),
+            [[None, "", "1", "2.5", "True"]],
+        )
+
+        for quoting in (csv.QUOTE_STRINGS, csv.QUOTE_NOTNULL):
+            sink = _RecordingSink(self)
+            csv.writer(sink, quoting=quoting).writerow(
+                [DelimitedValue()]
+            )
+            self.assertEqual(sink.value(), '"a,b"\r\n')
+
+            sink = _RecordingSink(self)
+            csv.writer(sink, quoting=quoting).writerow([EmptyValue()])
+            self.assertEqual(sink.value(), '""\r\n')
 
     def test_reader_is_lazy_and_reports_physical_line_number(self):
         source = _LineSource(
