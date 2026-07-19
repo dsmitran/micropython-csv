@@ -607,3 +607,139 @@ def writer(csvfile, dialect="excel", **fmtparams):
     """Return a streaming CSV writer for a text sink."""
 
     return _Writer(csvfile, _resolve_dialect(dialect, fmtparams))
+
+
+def _retain_fieldnames(fieldnames):
+    if fieldnames is not None:
+        field_iterator = iter(fieldnames)
+        if field_iterator is fieldnames:
+            return list(field_iterator)
+    return fieldnames
+
+
+class DictReader:
+    """Read CSV records lazily as dictionaries."""
+
+    def __init__(
+        self,
+        csvfile,
+        fieldnames=None,
+        restkey=None,
+        restval=None,
+        dialect="excel",
+        **fmtparams
+    ):
+        self._fieldnames = _retain_fieldnames(fieldnames)
+        self.restkey = restkey
+        self.restval = restval
+        self.reader = reader(csvfile, dialect, **fmtparams)
+        self.line_num = 0
+
+    def __iter__(self):
+        return self
+
+    @property
+    def dialect(self):
+        return self.reader.dialect
+
+    @property
+    def fieldnames(self):
+        if self._fieldnames is None:
+            try:
+                self._fieldnames = next(self.reader)
+            except StopIteration:
+                pass
+        self.line_num = self.reader.line_num
+        return self._fieldnames
+
+    @fieldnames.setter
+    def fieldnames(self, value):
+        self._fieldnames = value
+
+    def __next__(self):
+        if self.line_num == 0:
+            # Accessing the property consumes an inferred header, if needed.
+            self.fieldnames
+
+        while True:
+            row = next(self.reader)
+            self.line_num = self.reader.line_num
+            if row != []:
+                break
+
+        fieldnames = self.fieldnames
+        result = {}
+        field_count = len(fieldnames)
+        row_count = len(row)
+
+        common_count = field_count
+        if row_count < common_count:
+            common_count = row_count
+
+        index = 0
+        while index < common_count:
+            result[fieldnames[index]] = row[index]
+            index += 1
+
+        if row_count > field_count:
+            # Reuse the parsed row list for the extra values instead of
+            # allocating a second list with row[field_count:].
+            del row[:field_count]
+            result[self.restkey] = row
+        else:
+            while index < field_count:
+                result[fieldnames[index]] = self.restval
+                index += 1
+
+        return result
+
+
+class DictWriter:
+    """Write dictionary rows lazily in a fixed field order."""
+
+    def __init__(
+        self,
+        csvfile,
+        fieldnames,
+        restval="",
+        extrasaction="raise",
+        dialect="excel",
+        **fmtparams
+    ):
+        self.fieldnames = _retain_fieldnames(fieldnames)
+        self.restval = restval
+
+        extrasaction = extrasaction.lower()
+        if extrasaction != "raise" and extrasaction != "ignore":
+            raise ValueError("extrasaction must be 'raise' or 'ignore'")
+        self.extrasaction = extrasaction
+        self.writer = writer(csvfile, dialect, **fmtparams)
+
+    @property
+    def dialect(self):
+        return self.writer.dialect
+
+    def writeheader(self):
+        # The fieldnames are already in output order; avoid constructing a
+        # temporary dictionary solely to turn it back into a sequence.
+        return self.writer.writerow(self.fieldnames)
+
+    def _dict_values(self, rowdict):
+        if self.extrasaction == "raise":
+            for key in rowdict.keys():
+                if key not in self.fieldnames:
+                    raise ValueError(
+                        "dict contains field not in fieldnames: " + repr(key)
+                    )
+
+        for key in self.fieldnames:
+            yield rowdict.get(key, self.restval)
+
+    def writerow(self, rowdict):
+        return self.writer.writerow(self._dict_values(rowdict))
+
+    def writerows(self, rowdicts):
+        for rowdict in rowdicts:
+            self.writerow(rowdict)
+            del rowdict
+        return None

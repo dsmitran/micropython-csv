@@ -28,6 +28,21 @@ with open("people.csv", "w") as destination:
     rows.writerows((("Ada", "London"), ("Guido", "Amsterdam")))
 ```
 
+Read and write dictionaries without loading the complete file. When
+`fieldnames` is omitted, `DictReader` takes column names lazily from the first
+record:
+
+```python
+with open("people.csv", "r") as source:
+    for person in csv.DictReader(source):
+        print(person["name"], person["city"])
+
+with open("people.csv", "w") as destination:
+    people = csv.DictWriter(destination, ("name", "city"))
+    people.writeheader()
+    people.writerow({"name": "Ada", "city": "London"})
+```
+
 Dialect settings can be overridden when constructing a reader or writer:
 
 ```python
@@ -50,6 +65,16 @@ class or instance can also be supplied. Supported formatting parameters are
 - `writer(csvfile, dialect="excel", **fmtparams)` provides `writerow()` and
   `writerows()`. It writes `None` as an empty field and applies `str()` to
   non-string values.
+- `DictReader(csvfile, fieldnames=None, restkey=None, restval=None,
+  dialect="excel", **fmtparams)` returns rows as dictionaries. Without
+  `fieldnames`, the first record supplies the keys. Extra columns are collected
+  under `restkey`; missing columns use `restval`. It exposes `fieldnames`,
+  `restkey`, `restval`, `dialect`, and physical-input `line_num`.
+- `DictWriter(csvfile, fieldnames, restval="", extrasaction="raise",
+  dialect="excel", **fmtparams)` writes dictionary rows in `fieldnames` order.
+  Missing keys use `restval`; unexpected keys raise an error unless
+  `extrasaction="ignore"`. It provides `writeheader()`, `writerow()`, and
+  `writerows()` and exposes its constructor settings.
 - `Dialect`, `excel`, `excel_tab`, and `Error`.
 - `QUOTE_MINIMAL`, `QUOTE_ALL`, `QUOTE_NONNUMERIC`, and `QUOTE_NONE`.
 - `field_size_limit()` reads or changes the maximum field length. The default
@@ -57,10 +82,12 @@ class or instance can also be supplied. Supported formatting parameters are
 
 ## Memory and compatibility
 
-Both reader and writer operate incrementally. The reader retains only the
-current physical input line, field, and result row. The writer emits chunks of
-at most 64 characters instead of constructing a complete encoded record. A
-returned row must still fit in RAM, and fields longer than the configured limit
+All readers and writers operate incrementally. `DictReader` retains its header
+and only the current row while consuming the input lazily; it does not load the
+complete file. The underlying reader retains only the current physical input
+line, field, and result row. Writers emit chunks of at most 64 characters
+instead of constructing a complete encoded record. A returned row and its
+dictionary must still fit in RAM, and fields longer than the configured limit
 are rejected. See MicroPython's [constrained-memory guidance][constrained] for
 additional deployment techniques.
 On especially small targets, precompile the package to `.mpy` or freeze it into
@@ -73,7 +100,7 @@ caller's responsibility.
 | --- | --- |
 | RFC 4180 records, quoted fields, doubled quotes, multiline fields | Supported |
 | Custom delimiters, quoting, escaping, and strict parsing | Supported |
-| `DictReader` and `DictWriter` | Not included |
+| `DictReader` and `DictWriter` | Supported |
 | Dialect registration functions and `Sniffer` | Not included |
 | `unix_dialect`, `QUOTE_STRINGS`, and `QUOTE_NOTNULL` | Not included |
 | Exact CPython exception wording and every edge case | Not guaranteed |

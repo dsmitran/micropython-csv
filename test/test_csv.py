@@ -95,6 +95,34 @@ class _Rows:
         return row
 
 
+class _DictRows:
+    """One-pass dictionaries proving DictWriter.writerows stays lazy."""
+
+    def __init__(self, sink):
+        self._index = 0
+        self.consumed = 0
+        self._sink = sink
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        rows = (
+            {"name": "Ada", "value": 1},
+            {"name": "Bob", "value": 2},
+        )
+        if self._index == 1:
+            assert self._sink.value() == "Ada,1\r\n"
+        elif self._index == 2:
+            assert self._sink.value() == "Ada,1\r\nBob,2\r\n"
+        if self._index >= len(rows):
+            raise StopIteration
+        row = rows[self._index]
+        self._index += 1
+        self.consumed += 1
+        return row
+
+
 class _Fields:
     """One-pass row proving that a large first field is emitted eagerly."""
 
@@ -516,3 +544,163 @@ def test_read_write_round_trip():
     writer = csv.writer(sink)
     assert writer.writerows(original) is None
     assert _read(_physical_lines(sink.value())) == original
+
+
+def test_dict_reader_infers_header_lazily_and_tracks_line_num():
+    source = _LineSource(
+        [
+            "name,note\r\n",
+            'Ada,"first\r\n',
+            'second"\r\n',
+            "\r\n",
+            "Bob,plain\r\n",
+        ]
+    )
+    rows = csv.DictReader(source)
+
+    assert source.consumed == 0
+    assert rows.line_num == 0
+    assert rows.fieldnames == ["name", "note"]
+    assert source.consumed == 1
+    assert rows.line_num == 1
+
+    assert next(rows) == {"name": "Ada", "note": "first\r\nsecond"}
+    assert source.consumed == 3
+    assert rows.line_num == 3
+
+    # DictReader skips blank records but still counts their physical lines.
+    assert next(rows) == {"name": "Bob", "note": "plain"}
+    assert source.consumed == 5
+    assert rows.line_num == 5
+    _raises(StopIteration, lambda: next(rows))
+
+
+def test_dict_reader_explicit_fields_rest_values_and_blank_rows():
+    source = _LineSource(["\r\n", "Ada,42,admin\r\n", "Bob\r\n"])
+    rows = csv.DictReader(
+        source,
+        fieldnames=("name", "age"),
+        restkey="remaining",
+        restval="unknown",
+    )
+
+    # Explicit field names mean the first nonblank record is data.
+    assert source.consumed == 0
+    assert next(rows) == {
+        "name": "Ada",
+        "age": "42",
+        "remaining": ["admin"],
+    }
+    assert source.consumed == 2
+    assert rows.line_num == 2
+
+    assert next(rows) == {"name": "Bob", "age": "unknown"}
+    assert source.consumed == 3
+    assert rows.line_num == 3
+
+
+def test_dict_reader_fieldname_iterator_and_format_parameters():
+    source = _LineSource(["Ada;42\n", "Bob;37\n"])
+    fieldnames = iter(("name", "age"))
+    rows = csv.DictReader(source, fieldnames, delimiter=";")
+
+    assert list(rows) == [
+        {"name": "Ada", "age": "42"},
+        {"name": "Bob", "age": "37"},
+    ]
+    # One-pass field names must be retained for every result row.
+    assert rows.fieldnames == ["name", "age"]
+    assert source.consumed == 2
+    assert rows.line_num == 2
+    assert rows.dialect.delimiter == ";"
+
+    empty = csv.DictReader([])
+    assert empty.fieldnames is None
+    _raises(StopIteration, lambda: next(empty))
+
+    assert list(csv.DictReader(["name\r\n", '""\r\n'])) == [
+        {"name": ""}
+    ]
+    assert list(csv.DictReader(["a,b\r\n", "1,2,3\r\n"])) == [
+        {"a": "1", "b": "2", None: ["3"]}
+    ]
+    assert list(csv.DictReader(["a,a\r\n", "1,2\r\n"])) == [
+        {"a": "2"}
+    ]
+
+
+def test_dict_writer_header_rows_order_and_restval():
+    sink = _RecordingSink()
+    rows = csv.DictWriter(
+        sink,
+        fieldnames=("name", "age", "city"),
+        restval="unknown",
+    )
+
+    result = rows.writeheader()
+    assert result == len("name,age,city\r\n")
+    assert sink.value() == "name,age,city\r\n"
+    assert rows.dialect.delimiter == ","
+
+    result = rows.writerow({"city": "London", "name": "Ada"})
+    assert result == len("Ada,unknown,London\r\n")
+    assert sink.value() == "name,age,city\r\nAda,unknown,London\r\n"
+
+    # A one-pass fieldname iterator is materialized once and remains reusable.
+    sink = _RecordingSink()
+    rows = csv.DictWriter(sink, iter(("left", "right")))
+    rows.writeheader()
+    rows.writerow({"right": "R", "left": "L"})
+    assert sink.value() == "left,right\r\nL,R\r\n"
+
+
+def test_dict_writer_extra_fields_raise_or_ignore():
+    sink = _RecordingSink()
+    rows = csv.DictWriter(sink, ("name",), extrasaction="raise")
+    _raises(ValueError, lambda: rows.writerow({"name": "Ada", "age": 42}))
+    assert sink.value() == ""
+
+    sink = _RecordingSink()
+    rows = csv.DictWriter(sink, ("name",), extrasaction="IGNORE")
+    result = rows.writerow({"name": "Ada", "age": 42})
+    assert sink.value() == "Ada\r\n"
+    assert result == len(sink.value())
+
+    _raises(
+        ValueError,
+        lambda: csv.DictWriter(_RecordingSink(), ("name",), extrasaction="drop"),
+    )
+
+
+def test_dict_writer_writerows_is_lazy():
+    sink = _RecordingSink()
+    dictionaries = _DictRows(sink)
+    rows = csv.DictWriter(sink, ("name", "value"))
+
+    assert rows.writerows(dictionaries) is None
+    assert dictionaries.consumed == 2
+    assert sink.value() == "Ada,1\r\nBob,2\r\n"
+
+    sink = _RecordingSink()
+    rows = csv.DictWriter(sink, ("data",))
+    field = "x" * 193
+    result = rows.writerow({"data": field})
+    assert sink.value() == field + "\r\n"
+    assert result == len(sink.value())
+    for call in sink.calls:
+        assert len(call) <= 64
+
+
+def test_dict_writer_propagates_write_results_and_errors():
+    sink = _NoneSink()
+    rows = csv.DictWriter(sink, ("name", "value"))
+    assert rows.writeheader() is None
+    assert rows.writerow({"name": "Ada", "value": 1}) is None
+    assert "".join(sink.calls) == "name,value\r\nAda,1\r\n"
+
+    _raises(
+        _WriteFailure,
+        lambda: csv.DictWriter(_FailingSink(), ("name",)).writerow(
+            {"name": "Ada"}
+        ),
+    )
