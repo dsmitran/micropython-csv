@@ -107,6 +107,10 @@ caller's responsibility.
 
 ## Tests
 
+The test suite requires MicroPython-lib's `unittest` module to be installed in
+the MicroPython environment and importable as `unittest`. It is an external,
+test-only prerequisite and is not vendored by this project.
+
 Run all tests from the project root:
 
 ```sh

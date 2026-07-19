@@ -7,3 +7,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [001 — Basic Memory-Conscious MicroPython CSV Package](001-micropython-csv-package.md) | Implemented |
 | [002 — Lazy DictReader and DictWriter](002-dict-reader-writer.md) | Implemented |
 | [003 — Source-Faithful CPython CSV Test Port](003-cpython-csv-test-port.md) | Implemented |
+| [004 — MicroPython `unittest` Test Suite](004-unittest-test-suite.md) | Implemented |
