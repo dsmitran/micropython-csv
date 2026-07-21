@@ -187,6 +187,30 @@ Run all tests from the project root:
 micropython run_tests.py
 ```
 
+The runner discovers both `.py` and `.mpy` test modules. It imports, runs, and
+unloads one module at a time, then performs garbage collection before loading
+the next module. This avoids reading a complete test file into a temporary
+string and prevents all test-module namespaces from remaining live for the
+entire run.
+
+If compiling the source modules still exceeds the available heap on a Pico 2
+W, precompile the large modules to [`.mpy` files][mpyfiles] with an `mpy-cross`
+version matching the board's MicroPython firmware:
+
+```sh
+mpy-cross csv/__init__.py
+mpy-cross test/csv_test_helpers.py
+mpy-cross test/test_csv.py
+mpy-cross test/test_csv_extra.py
+```
+
+Copy the resulting `.mpy` files to the same `csv/` and `test/` locations on the
+board, together with `run_tests.py`. Omit the corresponding `.py` files from
+the board: when both forms are present, MicroPython imports the `.py` source in
+preference to the precompiled `.mpy` module. Generated `.mpy` files are
+firmware-version-specific deployment artifacts and are not committed here.
+
 [csv]: https://docs.python.org/3/library/csv.html
 [rfc4180]: https://datatracker.ietf.org/doc/html/rfc4180
 [constrained]: https://docs.micropython.org/en/v1.28.0/reference/constrained.html
+[mpyfiles]: https://docs.micropython.org/en/v1.28.0/reference/mpyfiles.html

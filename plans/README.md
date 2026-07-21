@@ -16,3 +16,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [010 — Reader Reentrancy Protection](010-reader-reentrancy.md) | Implemented |
 | [011 — CPython Compatibility Review](011-cpython-compatibility-review.md) | Completed |
 | [012 — Canonical Dialect Defaults and Immutable Snapshots](012-dialect-defaults-snapshot-immutability.md) | Implemented |
+| [013 — Low-Memory Pico 2 W Test Runner](013-low-memory-test-runner.md) | Implemented |
