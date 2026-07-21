@@ -1,11 +1,14 @@
 # CPython 3.14.6 CSV Reference
 
-The Python implementation and its upstream test suite in this directory are
-immutable, byte-for-byte snapshots from CPython 3.14.6.
+The Python API, C implementation, generated Clinic header, and upstream test
+suite in this directory are immutable, byte-for-byte snapshots from CPython
+3.14.6.
 
 | Local file | CPython source | Git blob hash |
 | --- | --- | --- |
 | `csv.py` | `Lib/csv.py` | `0a627ba7a512fa8ab84dc9d442d5724bf2eaf9f2` |
+| `_csv.c` | `Modules/_csv.c` | `fd681f81a3b1972e00958ecfac216f536cbf843b` |
+| `clinic/_csv.c.h` | `Modules/clinic/_csv.c.h` | `b8dd8ac35fac599a6858e9692608ffde059959fe` |
 | `test_csv.py` | `Lib/test/test_csv.py` | `a0a1e91777d89345d543b27ee23049162cf3a0a3` |
 
 - Upstream tag: `v3.14.6`
