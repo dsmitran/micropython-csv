@@ -7,7 +7,7 @@
 - Treat Raspberry Pi Pico 2 W as the target microcontroller unless the user
   explicitly selects another board. Before making decisions involving memory,
   storage, CPU architecture, I/O, networking, or runtime compatibility, read
-  and follow `PICO_2_W_HARDWARE.md`.
+  and follow `doc/PICO_2_W_HARDWARE.md`.
 - Base resource decisions on MicroPython-usable capacity rather than raw
   hardware totals: 520 KiB SRAM is not all Python heap, and the standard
   MicroPython 1.28 build assigns 2.5 MiB of the 4 MiB flash to its filesystem.
@@ -25,6 +25,10 @@
 - `test/test_csv.py` is derived from CPython's `Lib/test/test_csv.py`. Do not
   add or remove test cases in this file. Keep unsupported test cases present
   and mark them as skipped instead.
+- `test_from_cpython/test_csv.py` is the immutable CPython 3.14.6 reference
+  snapshot. Use it for source-fidelity comparisons with `test/test_csv.py`.
+  Do not edit, remove, or include it in test discovery unless explicitly
+  upgrading the CPython baseline.
 
 ## Commit Messages
 
