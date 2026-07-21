@@ -385,13 +385,16 @@ class Test_Csv(unittest.TestCase):
         self._read_test(['a,b\r\n', 'c,d\r\n'], [['a','b'], ['c','d']])
         self._read_test(['a,b\r', 'c,d\r'], [['a','b'], ['c','d']])
 
-        # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(csv.Error):
+        errmsg = "with newline=''"
+        with self.assertRaises(csv.Error) as cm:
             next(csv.reader(['a,b\rc,d']))
-        with self.assertRaises(csv.Error):
+        self.assertIn(errmsg, str(cm.exception))
+        with self.assertRaises(csv.Error) as cm:
             next(csv.reader(['a,b\nc,d']))
-        with self.assertRaises(csv.Error):
+        self.assertIn(errmsg, str(cm.exception))
+        with self.assertRaises(csv.Error) as cm:
             next(csv.reader(['a,b\r\nc,d']))
+        self.assertIn(errmsg, str(cm.exception))
 
     def test_read_eof(self):
         self._read_test(['a,"'], [['a', '']])
@@ -901,9 +904,13 @@ class TestDictFields(unittest.TestCase):
         with TemporaryFile("w+", encoding="utf-8", newline='') as fileobj:
             writer = csv.DictWriter(fileobj, fieldnames = ["f1", "f2", "f3"])
             # Of special note is the non-string key (issue 19449)
-            # MicroPython: do not require exact CPython exception text.
-            self.assertRaises(ValueError, writer.writerow,
-                              {"f4": 10, "f2": "spam", 1: "abc"})
+            with self.assertRaises(ValueError) as cx:
+                writer.writerow({"f4": 10, "f2": "spam", 1: "abc"})
+            exception = str(cx.exception)
+            self.assertIn("fieldnames", exception)
+            self.assertIn("'f4'", exception)
+            self.assertFalse("'f2'" in exception)
+            self.assertIn("1", exception)
 
     def test_typo_in_extrasaction_raises_error(self):
         fileobj = StringIO()
@@ -996,15 +1003,13 @@ class TestDictFields(unittest.TestCase):
             self.assertEqual(next(reader), {"f1": '1', "f2": '2', "f3": 'abc'})
 
     def test_read_dict_fieldnames_chain(self):
+        import itertools
         with TemporaryFile("w+", encoding="utf-8") as fileobj:
             fileobj.write("f1,f2,f3\r\n1,2,abc\r\n")
             fileobj.seek(0)
             reader = csv.DictReader(fileobj)
             first = next(reader)
-            # MicroPython: avoid itertools.chain.
-            self.assertEqual(reader.fieldnames, ["f1", "f2", "f3"])
-            self.assertEqual(first, {"f1": '1', "f2": '2', "f3": 'abc'})
-            for row in reader:
+            for row in itertools.chain([first], reader):
                 self.assertEqual(reader.fieldnames, ["f1", "f2", "f3"])
                 self.assertEqual(row, {"f1": '1', "f2": '2', "f3": 'abc'})
 
@@ -1108,9 +1113,10 @@ class TestDialectValidity(unittest.TestCase):
         self.assertRaises(csv.Error, mydialect)
 
         mydialect.quoting = 42
-        # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         'bad "quoting" value')
 
         mydialect.doublequote = True
         mydialect.quoting = csv.QUOTE_ALL
@@ -1121,16 +1127,25 @@ class TestDialectValidity(unittest.TestCase):
         self.assertTrue(d.doublequote)
 
         mydialect.quotechar = ""
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"quotechar" must be a unicode character or None, '
+                         'not a string of length 0')
 
         mydialect.quotechar = "''"
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"quotechar" must be a unicode character or None, '
+                         'not a string of length 2')
 
         mydialect.quotechar = 4
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"quotechar" must be a unicode character or None, '
+                         'not int')
 
     def test_delimiter(self):
         class mydialect(csv.Dialect):
@@ -1144,25 +1159,35 @@ class TestDialectValidity(unittest.TestCase):
         self.assertEqual(d.delimiter, ";")
 
         mydialect.delimiter = ":::"
-        # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"delimiter" must be a unicode character, '
+                         'not a string of length 3')
 
         mydialect.delimiter = ""
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"delimiter" must be a unicode character, not a string of length 0')
 
         mydialect.delimiter = b","
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"delimiter" must be a unicode character, not bytes')
 
         mydialect.delimiter = 4
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"delimiter" must be a unicode character, not int')
 
         mydialect.delimiter = None
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"delimiter" must be a unicode character, not NoneType')
 
     def test_escapechar(self):
         class mydialect(csv.Dialect):
@@ -1176,21 +1201,32 @@ class TestDialectValidity(unittest.TestCase):
         self.assertEqual(d.escapechar, "\\")
 
         mydialect.escapechar = ""
-        # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"escapechar" must be a unicode character or None, '
+                         'not a string of length 0')
 
         mydialect.escapechar = "**"
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"escapechar" must be a unicode character or None, '
+                         'not a string of length 2')
 
         mydialect.escapechar = b"*"
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"escapechar" must be a unicode character or None, '
+                         'not bytes')
 
         mydialect.escapechar = 4
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"escapechar" must be a unicode character or None, '
+                         'not int')
 
     def test_lineterminator(self):
         class mydialect(csv.Dialect):
@@ -1208,13 +1244,16 @@ class TestDialectValidity(unittest.TestCase):
         self.assertEqual(d.lineterminator, ":::")
 
         mydialect.lineterminator = 4
-        # MicroPython: do not require exact CPython exception text.
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"lineterminator" must be a string, not int')
 
         mydialect.lineterminator = None
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             mydialect()
+        self.assertEqual(str(cm.exception),
+                         '"lineterminator" must be a string, not NoneType')
 
     def test_invalid_chars(self):
         def create_invalid(field_name, value, **kwargs):
@@ -1417,10 +1456,12 @@ ghi\0jkl
         self.assertEqual(dialect.quotechar, "'")
         dialect = sniffer.sniff(self.sample14)
         self.assertEqual(dialect.delimiter, '\0')
-        # MicroPython: unittest does not provide assertRaisesRegex.
-        self.assertRaises(csv.Error, sniffer.sniff, self.sample15)
-        # MicroPython: unittest does not provide assertRaisesRegex.
-        self.assertRaises(csv.Error, sniffer.sniff, self.sample16)
+        with self.assertRaises(csv.Error) as cm:
+            sniffer.sniff(self.sample15)
+        self.assertIn("Could not determine delimiter", str(cm.exception))
+        with self.assertRaises(csv.Error) as cm:
+            sniffer.sniff(self.sample16)
+        self.assertIn("Could not determine delimiter", str(cm.exception))
 
     def test_doublequote(self):
         sniffer = csv.Sniffer()
@@ -1469,9 +1510,9 @@ ghi\0jkl
             "g:h\n"
         )
         sample = pattern * 10
-        # MicroPython: unittest does not provide assertRaisesRegex.
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             sniffer.sniff(sample)
+        self.assertIn("Could not determine delimiter", str(cm.exception))
 
     def test_zero_mode_tie_order_colon_first(self):
         sniffer = csv.Sniffer()
@@ -1482,9 +1523,9 @@ ghi\0jkl
             "g,h\n"
         )
         sample = pattern * 10
-        # MicroPython: unittest does not provide assertRaisesRegex.
-        with self.assertRaises(csv.Error):
+        with self.assertRaises(csv.Error) as cm:
             sniffer.sniff(sample)
+        self.assertIn("Could not determine delimiter", str(cm.exception))
 
 class NUL:
     def write(s, *args):

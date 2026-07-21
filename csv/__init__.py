@@ -177,12 +177,22 @@ class _Dialect(Dialect):
 def _one_character(name, value, allow_none):
     if value is None and allow_none:
         return
-    if not isinstance(value, str) or len(value) != 1:
-        if allow_none:
-            raise TypeError(name + " must be a one-character string or None")
-        raise TypeError(name + " must be a one-character string")
-    if value == "\r" or value == "\n":
-        raise ValueError("bad " + name + " value")
+
+    if isinstance(value, str):
+        if len(value) == 1:
+            if value == "\r" or value == "\n":
+                raise ValueError("bad " + name + " value")
+            return
+        actual = "a string of length " + str(len(value))
+    else:
+        actual = type(value).__name__
+
+    expected = "a unicode character"
+    if allow_none:
+        expected += " or None"
+    raise TypeError(
+        '"' + name + '" must be ' + expected + ", not " + actual
+    )
 
 
 def _validate_dialect(values):
@@ -197,7 +207,10 @@ def _validate_dialect(values):
     _one_character("escapechar", escapechar, True)
 
     if not isinstance(lineterminator, str):
-        raise TypeError("lineterminator must be a string")
+        raise TypeError(
+            '"lineterminator" must be a string, not '
+            + type(lineterminator).__name__
+        )
     if type(quoting) is not int or quoting not in (
         QUOTE_MINIMAL,
         QUOTE_ALL,
@@ -206,7 +219,7 @@ def _validate_dialect(values):
         QUOTE_STRINGS,
         QUOTE_NOTNULL,
     ):
-        raise TypeError("bad quoting value")
+        raise TypeError('bad "quoting" value')
     if quotechar is None and quoting != QUOTE_NONE:
         raise TypeError("quotechar must be set if quoting is enabled")
     if values["skipinitialspace"]:
@@ -574,7 +587,10 @@ class _Reader:
                         elif character is None:
                             return row
                         else:
-                            raise Error("new-line character seen in unquoted field")
+                            raise Error(
+                                "new-line character seen in unquoted field - "
+                                "do you need to open the file with newline=''?"
+                            )
 
                     position += 1
         finally:
@@ -916,11 +932,17 @@ class DictWriter:
 
     def _dict_values(self, rowdict):
         if self.extrasaction == "raise":
+            wrong_fields = None
             for key in rowdict.keys():
                 if key not in self.fieldnames:
-                    raise ValueError(
-                        "dict contains field not in fieldnames: " + repr(key)
-                    )
+                    if wrong_fields is None:
+                        wrong_fields = []
+                    wrong_fields.append(repr(key))
+            if wrong_fields is not None:
+                raise ValueError(
+                    "dict contains fields not in fieldnames: "
+                    + ", ".join(wrong_fields)
+                )
 
         for key in self.fieldnames:
             yield rowdict.get(key, self.restval)

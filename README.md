@@ -163,6 +163,11 @@ Reader reentrancy protection prevents nested `next()` calls on the same reader
 from corrupting parser state. It does not provide synchronization between
 threads or execution contexts.
 
+Exception-message compatibility is pinned to the stable equality, substring,
+and structured-content checks in the bundled CPython 3.14.6 CSV test suite.
+Messages produced by MicroPython argument binding, propagated user callbacks,
+and project-only validation remain outside this compatibility guarantee.
+
 | Feature | Status |
 | --- | --- |
 | RFC 4180 records, quoted fields, doubled quotes, multiline fields | Supported |
@@ -173,7 +178,8 @@ threads or execution contexts.
 | `unix_dialect` and the `"unix"` registered name | Supported |
 | `Sniffer.sniff()` and `Sniffer.has_header()` | Supported with bounded analysis |
 | Dialect copy and pickle behavior | Not included |
-| Exact CPython exception wording and every edge case | Not guaranteed |
+| CPython 3.14.6 exception text asserted by the bundled suite | Supported |
+| Other exception wording and edge cases | Not guaranteed |
 
 ## Tests
 

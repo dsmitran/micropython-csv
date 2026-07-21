@@ -18,3 +18,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [012 — Canonical Dialect Defaults and Immutable Snapshots](012-dialect-defaults-snapshot-immutability.md) | Implemented |
 | [013 — Low-Memory Pico 2 W Test Runner](013-low-memory-test-runner.md) | Implemented |
 | [014 — Restore MicroPython `unittest.addCleanup`](014-unittest-addcleanup-restoration.md) | Implemented |
+| [015 — CPython 3.14.6 Exception-Text Parity](015-cpython-exception-text-parity.md) | Implemented |
