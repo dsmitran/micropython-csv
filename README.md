@@ -183,9 +183,12 @@ and project-only validation remain outside this compatibility guarantee.
 
 ## Tests
 
-The test suite requires MicroPython-lib's `unittest` module to be installed in
-the MicroPython environment and importable as `unittest`. It is an external,
-test-only prerequisite and is not vendored by this project.
+The test suite requires MicroPython-lib's `unittest` and `itertools` modules to
+be installed in the MicroPython environment and importable as `unittest` and
+`itertools`. The suite has been tested with MicroPython-lib `itertools` 0.2.3;
+a firmware-provided implementation is also suitable when it provides a lazy,
+compatible `itertools.chain()`. These are external, test-only prerequisites and
+are not vendored by this project.
 
 Run all tests from the project root:
 
