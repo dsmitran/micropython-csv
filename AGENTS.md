@@ -25,11 +25,13 @@
 - `test/test_csv.py` is derived from CPython's `Lib/test/test_csv.py`. Do not
   add or remove test cases in this file. Keep unsupported test cases present
   and mark them as skipped instead.
-- `reference/cpython-3.14.6/test_csv.py` is the immutable CPython 3.14.6
-  reference snapshot. Use it for source-fidelity comparisons with
-  `test/test_csv.py`.
-  Do not edit, remove, or include it in test discovery unless explicitly
-  upgrading the CPython baseline.
+- `reference/cpython-3.14.6/csv.py` and
+  `reference/cpython-3.14.6/test_csv.py` are immutable, byte-for-byte CPython
+  3.14.6 reference snapshots. Use them for implementation and test-source
+  fidelity comparisons. Do not edit, remove, or include them in test discovery
+  unless explicitly upgrading the CPython baseline.
+- `reference/cpython-3.14.6/UPSTREAM.md` records the snapshot provenance and
+  the post-3.14.6 upstream test cases retained in `test/test_csv.py`.
 
 ## Commit Messages
 
