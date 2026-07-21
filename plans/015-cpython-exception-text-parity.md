@@ -45,8 +45,8 @@ upstream suite rather than every runtime-generated CSV failure.
 
 ## Assumptions
 
-- CPython 3.14.6 and `test_from_cpython/test_csv.py` are the immutable wording
-  oracle.
+- CPython 3.14.6 and `reference/cpython-3.14.6/test_csv.py` are the immutable
+  wording oracle.
 - MicroPython-lib's `assertRaises` context exposes the captured exception as
   `cm.exception`; regex support is not required.
 - Normal successful parsing and writing gain no additional allocations.

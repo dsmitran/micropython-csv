@@ -22,3 +22,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [016 — Restore `itertools.chain` in the CPython-Derived Test](016-restore-itertools-chain.md) | Implemented |
 | [017 — MicroPython `assertRaisesRegex` Compatibility Helper](017-assert-raises-regex-helper.md) | Implemented |
 | [018 — Split CSV into Core and Optional Sniffer](018-optional-csv-sniffer.md) | Implemented |
+| [019 — Relocate the CPython CSV Reference Snapshot](019-relocate-cpython-reference.md) | Implemented |

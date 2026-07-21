@@ -14,9 +14,9 @@ Keep the CSV implementation, native tests, and runner unchanged. Restore the
 
 ## Source-Faithful Rewrite
 
-- Start from `test_from_cpython/test_csv.py`, preserving its copyright header,
-  class and method order, helper placement, variable names, quote style,
-  comments, and assertion sequence. Do not run an autoformatter.
+- Start from `reference/cpython-3.14.6/test_csv.py`, preserving its copyright
+  header, class and method order, helper placement, variable names, quote
+  style, comments, and assertion sequence. Do not run an autoformatter.
 - Restore `BadIterable` and the original shared helpers on `Test_Csv`,
   `TestDialectRegistry`, and `TestCsvBase`.
 - Restore source assertion forms, `subTest` blocks, `TemporaryFile(...)`
