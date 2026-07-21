@@ -246,6 +246,231 @@ class TestMicroPythonCsv(unittest.TestCase):
         self.assertRaises(csv.Error, csv.get_dialect, name)
         self.assertRaises(csv.Error, csv.unregister_dialect, name)
 
+    def test_implicit_dialect_defaults_ignore_excel_registry_changes(self):
+        original_excel = csv.get_dialect("excel")
+        default_name = "implicit-default"
+        none_name = "implicit-none"
+        explicit_name = "explicit-excel"
+        implicit_names = (default_name, none_name)
+        temporary_names = implicit_names + (explicit_name,)
+
+        def assert_implicit_defaults():
+            parsed = csv.reader(["a,b\r\n"])
+            self.assertEqual(parsed.dialect.delimiter, ",")
+            self.assertEqual(parsed.dialect.lineterminator, "\r\n")
+            self.assertEqual(list(parsed), [["a", "b"]])
+
+            parsed = csv.reader(["a,b\r\n"], None)
+            self.assertEqual(parsed.dialect.delimiter, ",")
+            self.assertEqual(parsed.dialect.lineterminator, "\r\n")
+            self.assertEqual(list(parsed), [["a", "b"]])
+
+            sink = _RecordingSink(self)
+            direct_writer = csv.writer(sink)
+            self.assertEqual(direct_writer.dialect.delimiter, ",")
+            self.assertEqual(
+                direct_writer.dialect.lineterminator, "\r\n"
+            )
+            direct_writer.writerow(["a", "b"])
+            self.assertEqual(sink.value(), "a,b\r\n")
+
+            sink = _RecordingSink(self)
+            none_writer = csv.writer(sink, None)
+            self.assertEqual(none_writer.dialect.delimiter, ",")
+            self.assertEqual(
+                none_writer.dialect.lineterminator, "\r\n"
+            )
+            none_writer.writerow(["a", "b"])
+            self.assertEqual(sink.value(), "a,b\r\n")
+
+            csv.register_dialect(default_name)
+            csv.register_dialect(none_name, None)
+            for name in implicit_names:
+                dialect = csv.get_dialect(name)
+                self.assertEqual(dialect.delimiter, ",")
+                self.assertEqual(dialect.lineterminator, "\r\n")
+
+            source = ['1,",3,",5']
+            parsed = csv.reader(
+                source, quotechar=None, escapechar="\\"
+            )
+            self.assertEqual(parsed.dialect.quoting, csv.QUOTE_NONE)
+            self.assertEqual(list(parsed), [["1", '"', "3", '"', "5"]])
+
+            parsed = csv.reader(
+                source, None, quotechar=None, escapechar="\\"
+            )
+            self.assertEqual(parsed.dialect.quoting, csv.QUOTE_NONE)
+            self.assertEqual(list(parsed), [["1", '"', "3", '"', "5"]])
+
+            sink = _RecordingSink(self)
+            direct_writer = csv.writer(
+                sink, quotechar=None, escapechar="\\"
+            )
+            self.assertEqual(
+                direct_writer.dialect.quoting, csv.QUOTE_NONE
+            )
+            direct_writer.writerow(["a,b"])
+            self.assertEqual(sink.value(), "a\\,b\r\n")
+
+            sink = _RecordingSink(self)
+            none_writer = csv.writer(
+                sink, None, quotechar=None, escapechar="\\"
+            )
+            self.assertEqual(none_writer.dialect.quoting, csv.QUOTE_NONE)
+            none_writer.writerow(["a,b"])
+            self.assertEqual(sink.value(), "a\\,b\r\n")
+
+            csv.register_dialect(
+                default_name, quotechar=None, escapechar="\\"
+            )
+            csv.register_dialect(
+                none_name, None, quotechar=None, escapechar="\\"
+            )
+            for name in implicit_names:
+                dialect = csv.get_dialect(name)
+                self.assertEqual(dialect.delimiter, ",")
+                self.assertIsNone(dialect.quotechar)
+                self.assertEqual(dialect.quoting, csv.QUOTE_NONE)
+
+        try:
+            csv.register_dialect(
+                "excel",
+                original_excel,
+                delimiter=";",
+                lineterminator="\n",
+            )
+
+            assert_implicit_defaults()
+
+            self.assertEqual(
+                list(csv.reader(["a;b\n"], "excel")), [["a", "b"]]
+            )
+            sink = _RecordingSink(self)
+            csv.writer(sink, "excel").writerow(["a", "b"])
+            self.assertEqual(sink.value(), "a;b\n")
+            csv.register_dialect(explicit_name, "excel")
+            explicit = csv.get_dialect(explicit_name)
+            self.assertEqual(explicit.delimiter, ";")
+            self.assertEqual(explicit.lineterminator, "\n")
+
+            dictionaries = csv.DictReader(["name;value\n", "Ada;1\n"])
+            self.assertEqual(
+                next(dictionaries), {"name": "Ada", "value": "1"}
+            )
+            sink = _RecordingSink(self)
+            dictionaries = csv.DictWriter(sink, ("name", "value"))
+            dictionaries.writerow({"name": "Ada", "value": 1})
+            self.assertEqual(sink.value(), "Ada;1\n")
+
+            csv.unregister_dialect("excel")
+            assert_implicit_defaults()
+
+            self.assertRaises(csv.Error, csv.reader, [], "excel")
+            self.assertRaises(
+                csv.Error, csv.writer, _RecordingSink(self), "excel"
+            )
+            self.assertRaises(
+                csv.Error,
+                csv.register_dialect,
+                explicit_name,
+                "excel",
+            )
+            self.assertIs(csv.get_dialect(explicit_name), explicit)
+            self.assertRaises(csv.Error, csv.DictReader, [])
+            self.assertRaises(
+                csv.Error,
+                csv.DictWriter,
+                _RecordingSink(self),
+                ("name",),
+            )
+        finally:
+            for name in temporary_names:
+                if name in csv.list_dialects():
+                    csv.unregister_dialect(name)
+            if "excel" in csv.list_dialects():
+                csv.unregister_dialect("excel")
+            csv.register_dialect("excel", original_excel)
+
+    def test_dialect_snapshots_reject_all_normal_mutation(self):
+        name = "immutable-snapshot"
+        attributes = (
+            "delimiter",
+            "quotechar",
+            "escapechar",
+            "doublequote",
+            "skipinitialspace",
+            "lineterminator",
+            "quoting",
+            "strict",
+        )
+
+        try:
+            csv.register_dialect(name, delimiter=";")
+            snapshots = (
+                csv.get_dialect(name),
+                csv.reader([]).dialect,
+                csv.reader([], delimiter="|").dialect,
+            )
+
+            for snapshot in snapshots:
+                before = tuple(
+                    getattr(snapshot, attribute)
+                    for attribute in attributes
+                )
+
+                for attribute in attributes:
+                    self.assertRaises(
+                        AttributeError,
+                        setattr,
+                        snapshot,
+                        attribute,
+                        None,
+                    )
+                    self.assertRaises(
+                        AttributeError, delattr, snapshot, attribute
+                    )
+
+                self.assertRaises(
+                    AttributeError,
+                    setattr,
+                    snapshot,
+                    "_values",
+                    ("changed",),
+                )
+                self.assertRaises(
+                    AttributeError, delattr, snapshot, "_values"
+                )
+                self.assertRaises(
+                    AttributeError,
+                    setattr,
+                    snapshot,
+                    "arbitrary_attribute",
+                    True,
+                )
+                self.assertRaises(
+                    AttributeError,
+                    delattr,
+                    snapshot,
+                    "arbitrary_attribute",
+                )
+
+                self.assertEqual(
+                    tuple(
+                        getattr(snapshot, attribute)
+                        for attribute in attributes
+                    ),
+                    before,
+                )
+                delimiter = snapshot.delimiter
+                self.assertEqual(
+                    list(csv.reader(["a" + delimiter + "b\r\n"], snapshot)),
+                    [["a", "b"]],
+                )
+        finally:
+            if name in csv.list_dialects():
+                csv.unregister_dialect(name)
+
     def test_argument_defaults_and_non_iterable_rows(self):
         source = ['1,",3,",5']
 

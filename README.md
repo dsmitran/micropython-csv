@@ -61,12 +61,14 @@ Excel defaults.
 
 For direct `reader()`, `writer()`, and `register_dialect()` calls, omitting the
 source dialect or passing `dialect=None` supplies Excel values as defaults
-rather than as an explicit source dialect. If `quotechar=None` is then supplied
-without an explicit `quoting` value, quoting is inferred as `QUOTE_NONE`. An
-explicit dialect's quoting value takes precedence: for example, passing the
-registered `"excel"` dialect with `quotechar=None` remains invalid unless
+rather than as an explicit source dialect. These values come from a private
+canonical snapshot, so replacing or unregistering the `"excel"` registry entry
+does not affect implicit calls. If `quotechar=None` is then supplied without an
+explicit `quoting` value, quoting is inferred as `QUOTE_NONE`. An explicit
+dialect's quoting value takes precedence: for example, passing the registered
+`"excel"` dialect with `quotechar=None` remains invalid unless
 `quoting=QUOTE_NONE` is also supplied. `DictReader` and `DictWriter` use the
-explicit `"excel"` dialect by default.
+explicit, registry-backed `"excel"` dialect by default.
 
 Register a reusable named dialect with `register_dialect()` and pass its name
 to `reader()` or `writer()`:
@@ -107,7 +109,8 @@ with open("readings.txt", "r") as source:
   `writerows()` and exposes its constructor settings.
 - `register_dialect(name, dialect="excel", **fmtparams)` validates and stores
   an immutable snapshot under `name`. Formatting parameters override values
-  inherited from the supplied dialect.
+  inherited from the supplied dialect. Snapshots reject normal assignment or
+  deletion of dialect fields, their backing values, and arbitrary attributes.
 - `unregister_dialect(name)` removes a registered name. `get_dialect(name)`
   returns its immutable snapshot, and `list_dialects()` returns a fresh list of
   the currently registered names.
@@ -134,9 +137,13 @@ dictionary must still fit in RAM, and fields longer than the configured limit
 are rejected. See MicroPython's [constrained-memory guidance][constrained] for
 additional deployment techniques.
 
-The dialect registry is process-local and retains one fixed-size immutable
-snapshot per registered name. Registry storage therefore grows linearly with
-the number of names retained and is released when a name is unregistered.
+The dialect registry is process-local and retains one reference per registered
+name to a fixed-size immutable snapshot; snapshots can be shared. Registry
+storage therefore grows linearly with the number of names retained and is
+released when a name is unregistered. A single fixed-size canonical Excel
+snapshot is retained for implicit defaults independently of the mutable
+registry. Implicit calls reuse it rather than allocating a new snapshot each
+time, and the initial `"excel"` registration shares it.
 
 `Sniffer` analyzes at most the first 1024 characters and first 64 physical
 lines of a sample, whichever limit is reached first. Its delimiter and quote

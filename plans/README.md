@@ -15,3 +15,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [009 — Match CPython Argument and Default Semantics](009-argument-default-parity.md) | Implemented |
 | [010 — Reader Reentrancy Protection](010-reader-reentrancy.md) | Implemented |
 | [011 — CPython Compatibility Review](011-cpython-compatibility-review.md) | Completed |
+| [012 — Canonical Dialect Defaults and Immutable Snapshots](012-dialect-defaults-snapshot-immutability.md) | Implemented |

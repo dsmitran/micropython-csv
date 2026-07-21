@@ -120,16 +120,26 @@ class unix_dialect(Dialect):
 
 class _Dialect(Dialect):
     def __init__(self, values):
-        self._values = (
-            values["delimiter"],
-            values["quotechar"],
-            values["escapechar"],
-            values["doublequote"],
-            values["skipinitialspace"],
-            values["lineterminator"],
-            values["quoting"],
-            values["strict"],
+        object.__setattr__(
+            self,
+            "_values",
+            (
+                values["delimiter"],
+                values["quotechar"],
+                values["escapechar"],
+                values["doublequote"],
+                values["skipinitialspace"],
+                values["lineterminator"],
+                values["quoting"],
+                values["strict"],
+            ),
         )
+
+    def __setattr__(self, name, value):
+        raise AttributeError("attribute is read-only")
+
+    def __delattr__(self, name):
+        raise AttributeError("attribute is read-only")
 
     @property
     def delimiter(self):
@@ -282,7 +292,7 @@ def _resolve_dialect(dialect, fmtparams):
 
 def _resolve_dialect_for_use(dialect, fmtparams):
     if dialect is _DIALECT_NOT_GIVEN or dialect is None:
-        source = get_dialect("excel")
+        source = _CANONICAL_EXCEL_DIALECT
         source_has_quoting = False
         if not fmtparams:
             return source
@@ -318,7 +328,9 @@ def _resolve_dialect_for_use(dialect, fmtparams):
     return _Dialect(values)
 
 
-register_dialect("excel", excel)
+_CANONICAL_EXCEL_DIALECT = _resolve_dialect_for_use(excel, {})
+
+register_dialect("excel", _CANONICAL_EXCEL_DIALECT)
 register_dialect("excel-tab", excel_tab)
 register_dialect("unix", unix_dialect)
 
