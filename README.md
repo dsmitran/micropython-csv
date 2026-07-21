@@ -117,7 +117,8 @@ with open("readings.txt", "r") as source:
 - `Sniffer().sniff(sample, delimiters=None)` heuristically infers a dialect
   from a text sample, optionally restricting the delimiter candidates.
   `Sniffer().has_header(sample)` heuristically determines whether the first
-  record contains column names.
+  record contains column names. `Sniffer` is an optional component that is
+  loaded on first access.
 - `Dialect`, `excel`, `excel_tab`, `unix_dialect`, and `Error`. The built-in
   classes are available through the registered names `"excel"`, `"excel-tab"`,
   and `"unix"`.
@@ -125,6 +126,71 @@ with open("readings.txt", "r") as source:
   `QUOTE_STRINGS`, and `QUOTE_NOTNULL`.
 - `field_size_limit()` reads or changes the maximum field length. The default
   is 1024 characters; setting a nonnegative limit returns the previous value.
+
+## Core and optional Sniffer deployments
+
+The package is split so applications that only read or write CSV files do not
+need to install or load the comparatively large dialect-detection code:
+
+| Profile | Files installed | Public functionality |
+| --- | --- | --- |
+| Core | `csv/__init__.py` | Readers, writers, dictionary APIs, dialects, registry, constants, and field limits |
+| Full | Core plus `csv/_sniffer.py` | Core functionality plus `Sniffer` |
+
+For a source deployment, copy the selected files into `/lib/csv/` on the
+board. For a frozen firmware build, include the same selected file set in the
+firmware manifest. A core-only installation deliberately raises `ImportError`
+when `csv.Sniffer` is accessed because `_sniffer.py` is absent.
+
+In a full installation, `import csv` loads only the core. The first access to
+`csv.Sniffer`, including `from csv import Sniffer`, imports `_sniffer.py` and
+caches the real class on the `csv` module. Subsequent access returns the same
+class without another import. Installing both files consumes flash for both;
+the lazy import saves runtime heap until Sniffer is actually requested.
+
+Current raw source sizes should be compared separately from precompiled size
+and runtime heap use. `.mpy` size depends on the matching `mpy-cross` version,
+while heap use depends on the board firmware and enabled features. Measure a
+freshly reset Pico 2 W with the production firmware before selecting a
+deployment profile:
+
+```python
+import gc
+
+gc.collect()
+before_csv = gc.mem_free()
+import csv
+gc.collect()
+after_csv = gc.mem_free()
+
+csv.Sniffer
+gc.collect()
+after_sniffer = gc.mem_free()
+
+print("CSV core import:", before_csv - after_csv, "bytes")
+print("Sniffer activation:", after_csv - after_sniffer, "bytes")
+```
+
+The raw UTF-8 source and precompiled artifact sizes after the split are
+recorded below. Keep target-heap measurements separate rather than treating
+file size as a proxy for runtime allocation:
+
+| Measurement | Core | Optional Sniffer | Full |
+| --- | ---: | ---: | ---: |
+| Raw source | 30,410 bytes | 21,632 bytes | 52,042 bytes |
+| Precompiled artifact | 8,274 bytes | 4,853 bytes | 13,127 bytes |
+| Fresh-import heap | `before_csv - after_csv` | `after_csv - after_sniffer` | Sum of both deltas |
+
+The `.mpy` sizes were measured with `mpy-cross` 1.28.0rc0.post2, which
+reports MicroPython 1.28.0-preview and emits `.mpy` v6.3. Generated artifacts
+were removed after measurement. A fresh locked desktop process used 20,288
+bytes for the core import and another 7,840 bytes when activating `Sniffer`;
+these values verify deferred allocation but are not Pico 2 W memory budgets.
+Measure the production board and firmware with the probe above.
+
+Exact heap thresholds are intentionally not specified: the Pico 2 W's 520
+KiB SRAM is shared with the runtime, stacks, static data, and wireless buffers,
+and is not all available to the Python heap.
 
 ## Memory and compatibility
 
@@ -145,13 +211,14 @@ snapshot is retained for implicit defaults independently of the mutable
 registry. Implicit calls reuse it rather than allocating a new snapshot each
 time, and the initial `"excel"` registration shares it.
 
-`Sniffer` analyzes at most the first 1024 characters and first 64 physical
-lines of a sample, whichever limit is reached first. Its delimiter and quote
-inference uses bounded auxiliary workspace rather than retaining the complete
-sample or a table proportional to its length. `has_header()` examines at most
-21 records after the possible header. Both methods are heuristics and can
-produce different results when decisive evidence lies outside these bounds,
-or can return false positives or negatives for ambiguous data.
+When the optional component is installed, `Sniffer` analyzes at most the first
+1024 characters and first 64 physical lines of a sample, whichever limit is
+reached first. Its delimiter and quote inference uses bounded auxiliary
+workspace rather than retaining the complete sample or a table proportional
+to its length. `has_header()` examines at most 21 records after the possible
+header. Both methods are heuristics and can produce different results when
+decisive evidence lies outside these bounds, or can return false positives or
+negatives for ambiguous data.
 
 On especially small targets, precompile the package to `.mpy` or freeze it into
 the firmware so its bytecode can be loaded with less heap pressure.
@@ -176,7 +243,7 @@ and project-only validation remain outside this compatibility guarantee.
 | `QUOTE_STRINGS` and `QUOTE_NOTNULL` | Supported |
 | Dialect registration and immutable named snapshots | Supported |
 | `unix_dialect` and the `"unix"` registered name | Supported |
-| `Sniffer.sniff()` and `Sniffer.has_header()` | Supported with bounded analysis |
+| `Sniffer.sniff()` and `Sniffer.has_header()` | Optional; supported with bounded analysis |
 | Dialect copy and pickle behavior | Not included |
 | CPython 3.14.6 exception text asserted by the bundled suite | Supported |
 | Other exception wording and edge cases | Not guaranteed |
@@ -215,15 +282,19 @@ version matching the board's MicroPython firmware:
 
 ```sh
 mpy-cross csv/__init__.py
+mpy-cross csv/_sniffer.py
+mpy-cross test/test_00_csv_lazy_import.py
 mpy-cross test/csv_test_helpers.py
 mpy-cross test/test_csv.py
 mpy-cross test/test_csv_extra.py
 ```
 
-Copy the resulting `.mpy` files to the same `csv/` and `test/` locations on the
-board, together with `run_tests.py`. Omit the corresponding `.py` files from
-the board: when both forms are present, MicroPython imports the `.py` source in
-preference to the precompiled `.mpy` module. Generated `.mpy` files are
+For a core deployment, copy only `csv/__init__.mpy`; for a full deployment,
+also copy `csv/_sniffer.mpy`. Copy test modules only when running the suite on
+the board. Keep the same `csv/` and `test/` locations and include
+`run_tests.py` when testing. Omit the corresponding `.py` files from the board:
+when both forms are present, MicroPython imports the `.py` source in preference
+to the precompiled `.mpy` module. Generated `.mpy` files are
 firmware-version-specific deployment artifacts and are not committed here.
 
 [csv]: https://docs.python.org/3/library/csv.html
