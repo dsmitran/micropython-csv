@@ -20,3 +20,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [014 — Restore MicroPython `unittest.addCleanup`](014-unittest-addcleanup-restoration.md) | Implemented |
 | [015 — CPython 3.14.6 Exception-Text Parity](015-cpython-exception-text-parity.md) | Implemented |
 | [016 — Restore `itertools.chain` in the CPython-Derived Test](016-restore-itertools-chain.md) | Implemented |
+| [017 — MicroPython `assertRaisesRegex` Compatibility Helper](017-assert-raises-regex-helper.md) | Implemented |

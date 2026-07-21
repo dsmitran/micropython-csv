@@ -190,6 +190,13 @@ a firmware-provided implementation is also suitable when it provides a lazy,
 compatible `itertools.chain()`. These are external, test-only prerequisites and
 are not vendored by this project.
 
+The CPython-derived suite installs a test-only `assertRaisesRegex` fallback
+when MicroPython-lib's `unittest.TestCase` does not provide one. It uses the
+firmware `re` module and therefore supports [MicroPython 1.28's documented
+regular-expression subset][micropython-re] rather than every CPython
+expression. This adds no runtime dependency or allocation cost to the `csv`
+package itself.
+
 Run all tests from the project root:
 
 ```sh
@@ -223,3 +230,4 @@ firmware-version-specific deployment artifacts and are not committed here.
 [rfc4180]: https://datatracker.ietf.org/doc/html/rfc4180
 [constrained]: https://docs.micropython.org/en/v1.28.0/reference/constrained.html
 [mpyfiles]: https://docs.micropython.org/en/v1.28.0/reference/mpyfiles.html
+[micropython-re]: https://docs.micropython.org/en/v1.28.0/library/re.html

@@ -15,7 +15,15 @@ if "test" not in sys.path:
     sys.path.insert(0, "test")
 
 import csv
-from csv_test_helpers import OrderedDict, TemporaryFile, permutations
+from csv_test_helpers import (
+    OrderedDict,
+    TemporaryFile,
+    install_assert_raises_regex,
+    permutations,
+)
+
+
+install_assert_raises_regex(unittest.TestCase)
 
 
 class BadIterable:
@@ -386,15 +394,12 @@ class Test_Csv(unittest.TestCase):
         self._read_test(['a,b\r', 'c,d\r'], [['a','b'], ['c','d']])
 
         errmsg = "with newline=''"
-        with self.assertRaises(csv.Error) as cm:
+        with self.assertRaisesRegex(csv.Error, errmsg):
             next(csv.reader(['a,b\rc,d']))
-        self.assertIn(errmsg, str(cm.exception))
-        with self.assertRaises(csv.Error) as cm:
+        with self.assertRaisesRegex(csv.Error, errmsg):
             next(csv.reader(['a,b\nc,d']))
-        self.assertIn(errmsg, str(cm.exception))
-        with self.assertRaises(csv.Error) as cm:
+        with self.assertRaisesRegex(csv.Error, errmsg):
             next(csv.reader(['a,b\r\nc,d']))
-        self.assertIn(errmsg, str(cm.exception))
 
     def test_read_eof(self):
         self._read_test(['a,"'], [['a', '']])
@@ -1456,12 +1461,10 @@ ghi\0jkl
         self.assertEqual(dialect.quotechar, "'")
         dialect = sniffer.sniff(self.sample14)
         self.assertEqual(dialect.delimiter, '\0')
-        with self.assertRaises(csv.Error) as cm:
-            sniffer.sniff(self.sample15)
-        self.assertIn("Could not determine delimiter", str(cm.exception))
-        with self.assertRaises(csv.Error) as cm:
-            sniffer.sniff(self.sample16)
-        self.assertIn("Could not determine delimiter", str(cm.exception))
+        self.assertRaisesRegex(csv.Error, "Could not determine delimiter",
+                               sniffer.sniff, self.sample15)
+        self.assertRaisesRegex(csv.Error, "Could not determine delimiter",
+                               sniffer.sniff, self.sample16)
 
     def test_doublequote(self):
         sniffer = csv.Sniffer()
@@ -1510,9 +1513,8 @@ ghi\0jkl
             "g:h\n"
         )
         sample = pattern * 10
-        with self.assertRaises(csv.Error) as cm:
+        with self.assertRaisesRegex(csv.Error, "Could not determine delimiter"):
             sniffer.sniff(sample)
-        self.assertIn("Could not determine delimiter", str(cm.exception))
 
     def test_zero_mode_tie_order_colon_first(self):
         sniffer = csv.Sniffer()
@@ -1523,9 +1525,8 @@ ghi\0jkl
             "g,h\n"
         )
         sample = pattern * 10
-        with self.assertRaises(csv.Error) as cm:
+        with self.assertRaisesRegex(csv.Error, "Could not determine delimiter"):
             sniffer.sniff(sample)
-        self.assertIn("Could not determine delimiter", str(cm.exception))
 
 class NUL:
     def write(s, *args):
