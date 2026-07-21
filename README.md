@@ -59,6 +59,15 @@ class or instance can also be supplied. Supported formatting parameters are
 `lineterminator`, `quoting`, and `strict`. Passing `dialect=None` selects the
 Excel defaults.
 
+For direct `reader()`, `writer()`, and `register_dialect()` calls, omitting the
+source dialect or passing `dialect=None` supplies Excel values as defaults
+rather than as an explicit source dialect. If `quotechar=None` is then supplied
+without an explicit `quoting` value, quoting is inferred as `QUOTE_NONE`. An
+explicit dialect's quoting value takes precedence: for example, passing the
+registered `"excel"` dialect with `quotechar=None` remains invalid unless
+`quoting=QUOTE_NONE` is also supplied. `DictReader` and `DictWriter` use the
+explicit `"excel"` dialect by default.
+
 Register a reusable named dialect with `register_dialect()` and pass its name
 to `reader()` or `writer()`:
 
@@ -82,7 +91,9 @@ with open("readings.txt", "r") as source:
   `writerows()`. It writes `None` as an empty field and applies `str()` to
   non-string values. `QUOTE_STRINGS` selects strings for unconditional quoting;
   `QUOTE_NOTNULL` selects every value except `None`. Delimiters, quotes, and
-  line-ending characters still trigger normal structural quoting.
+  line-ending characters still trigger normal structural quoting. Passing a
+  non-iterable row to `writerow()` raises `csv.Error`; errors raised after row
+  iteration begins continue to propagate unchanged.
 - `DictReader(csvfile, fieldnames=None, restkey=None, restval=None,
   dialect="excel", **fmtparams)` returns rows as dictionaries. Without
   `fieldnames`, the first record supplies the keys. Extra columns are collected

@@ -246,6 +246,185 @@ class TestMicroPythonCsv(unittest.TestCase):
         self.assertRaises(csv.Error, csv.get_dialect, name)
         self.assertRaises(csv.Error, csv.unregister_dialect, name)
 
+    def test_argument_defaults_and_non_iterable_rows(self):
+        source = ['1,",3,",5']
+
+        parsed = csv.reader(
+            source, quotechar=None, escapechar="\\"
+        )
+        self.assertEqual(parsed.dialect.quoting, csv.QUOTE_NONE)
+        self.assertEqual(
+            list(parsed), [["1", '"', "3", '"', "5"]]
+        )
+
+        parsed = csv.reader(
+            source, None, quotechar=None, escapechar="\\"
+        )
+        self.assertEqual(parsed.dialect.quoting, csv.QUOTE_NONE)
+        self.assertEqual(
+            list(parsed), [["1", '"', "3", '"', "5"]]
+        )
+
+        sink = _RecordingSink(self)
+        direct_writer = csv.writer(
+            sink, quotechar=None, escapechar="\\"
+        )
+        self.assertEqual(direct_writer.dialect.quoting, csv.QUOTE_NONE)
+        direct_writer.writerow(["a,b"])
+        self.assertEqual(sink.value(), "a\\,b\r\n")
+
+        sink = _RecordingSink(self)
+        none_writer = csv.writer(
+            sink, None, quotechar=None, escapechar="\\"
+        )
+        self.assertEqual(none_writer.dialect.quoting, csv.QUOTE_NONE)
+        none_writer.writerow(["a,b"])
+        self.assertEqual(sink.value(), "a\\,b\r\n")
+
+        explicit_none = csv.reader(
+            [], quotechar=None, quoting=csv.QUOTE_NONE
+        )
+        self.assertEqual(explicit_none.dialect.quoting, csv.QUOTE_NONE)
+        for quoting in (
+            csv.QUOTE_MINIMAL,
+            csv.QUOTE_ALL,
+            csv.QUOTE_NONNUMERIC,
+            csv.QUOTE_STRINGS,
+            csv.QUOTE_NOTNULL,
+        ):
+            with self.subTest(quoting=quoting):
+                self.assertRaises(
+                    TypeError,
+                    csv.reader,
+                    [],
+                    quotechar=None,
+                    quoting=quoting,
+                )
+
+        self.assertRaises(
+            TypeError, csv.reader, [], "excel", quotechar=None
+        )
+        self.assertRaises(
+            TypeError,
+            csv.writer,
+            _RecordingSink(self),
+            "excel",
+            quotechar=None,
+        )
+        self.assertRaises(
+            TypeError, csv.DictReader, [], quotechar=None
+        )
+        self.assertRaises(
+            TypeError,
+            csv.DictWriter,
+            _RecordingSink(self),
+            ("field",),
+            quotechar=None,
+        )
+
+        class ImplicitQuoting:
+            delimiter = ";"
+            quotechar = None
+            escapechar = "\\"
+            doublequote = True
+            skipinitialspace = False
+            lineterminator = "\n"
+            strict = False
+
+        class ExplicitQuoting(ImplicitQuoting):
+            quoting = csv.QUOTE_MINIMAL
+
+        custom = csv.reader([], ImplicitQuoting).dialect
+        self.assertEqual(custom.delimiter, ";")
+        self.assertEqual(custom.quoting, csv.QUOTE_NONE)
+        self.assertRaises(TypeError, csv.reader, [], ExplicitQuoting)
+
+        default_name = "argument-default"
+        none_name = "argument-none"
+        custom_name = "argument-custom"
+        invalid_name = "argument-invalid"
+        names = (default_name, none_name, custom_name, invalid_name)
+        try:
+            csv.register_dialect(
+                default_name, quotechar=None, escapechar="\\"
+            )
+            csv.register_dialect(
+                none_name, None, quotechar=None, escapechar="\\"
+            )
+            csv.register_dialect(custom_name, ImplicitQuoting)
+
+            self.assertEqual(
+                csv.get_dialect(default_name).quoting, csv.QUOTE_NONE
+            )
+            self.assertEqual(
+                csv.get_dialect(none_name).quoting, csv.QUOTE_NONE
+            )
+            self.assertEqual(
+                csv.get_dialect(custom_name).quoting, csv.QUOTE_NONE
+            )
+            self.assertEqual(
+                list(csv.reader(["a\\,b\n"], default_name)),
+                [["a,b"]],
+            )
+            self.assertRaises(
+                TypeError,
+                csv.register_dialect,
+                invalid_name,
+                "excel",
+                quotechar=None,
+            )
+        finally:
+            for name in names:
+                if name in csv.list_dialects():
+                    csv.unregister_dialect(name)
+
+        class IteratorTypeError:
+            def __iter__(self):
+                raise TypeError("not iterable")
+
+        class IteratorValueError:
+            def __iter__(self):
+                raise ValueError("bad row")
+
+        class IteratorOSError:
+            def __iter__(self):
+                raise OSError("bad row")
+
+        class LaterTypeError:
+            def __init__(self):
+                self._index = 0
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if self._index == 0:
+                    self._index = 1
+                    return "field"
+                raise TypeError("failed while consuming fields")
+
+        sink = _RecordingSink(self)
+        row_writer = csv.writer(sink)
+        for row in (None, 1, IteratorTypeError()):
+            self.assertRaises(csv.Error, row_writer.writerow, row)
+            self.assertEqual(sink.value(), "")
+
+        self.assertRaises(
+            ValueError, row_writer.writerow, IteratorValueError()
+        )
+        self.assertEqual(sink.value(), "")
+        self.assertRaises(
+            OSError, row_writer.writerow, IteratorOSError()
+        )
+        self.assertEqual(sink.value(), "")
+        self.assertRaises(TypeError, row_writer.writerow, LaterTypeError())
+        self.assertEqual(sink.value(), "")
+        self.assertRaises(TypeError, row_writer.writerows, None)
+        self.assertEqual(sink.value(), "")
+
+        self.assertEqual(row_writer.writerow(["ok"]), 4)
+        self.assertEqual(sink.value(), "ok\r\n")
+
     def test_quote_strings_and_quote_notnull_value_classification(self):
         class DelimitedValue:
             def __str__(self):

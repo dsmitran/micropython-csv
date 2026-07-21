@@ -12,3 +12,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [006 — `QUOTE_STRINGS` and `QUOTE_NOTNULL`](006-quote-strings-notnull.md) | Implemented |
 | [007 — Dialect Registry and Unix Dialect](007-dialect-registry-unix.md) | Implemented |
 | [008 — Bounded, Allocation-Conscious `Sniffer`](008-bounded-sniffer.md) | Implemented |
+| [009 — Match CPython Argument and Default Semantics](009-argument-default-parity.md) | Implemented |

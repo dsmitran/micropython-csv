@@ -221,8 +221,7 @@ class Test_Csv(unittest.TestCase):
             self.assertEqual(fileobj.read(), '')
 
     def test_write_arg_valid(self):
-        # MicroPython: writerow(None) raises TypeError.
-        self._write_error_test(TypeError, None)
+        self._write_error_test(csv.Error, None)
         # Check that exceptions are passed up the chain
         self._write_error_test(OSError, BadIterable())
         class BadList:
@@ -458,10 +457,8 @@ class Test_Csv(unittest.TestCase):
 
     def test_read_quoting(self):
         self._read_test(['1,",3,",5'], [['1', ',3,', '5']])
-        # MicroPython: quotechar=None requires QUOTE_NONE explicitly.
         self._read_test(['1,",3,",5'], [['1', '"', '3', '"', '5']],
-                        quotechar=None, escapechar='\\',
-                        quoting=csv.QUOTE_NONE)
+                        quotechar=None, escapechar='\\')
         self._read_test(['1,",3,",5'], [['1', '"', '3', '"', '5']],
                         quoting=csv.QUOTE_NONE, escapechar='\\')
         # will this fail where locale uses comma for decimals?

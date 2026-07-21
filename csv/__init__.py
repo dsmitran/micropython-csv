@@ -237,6 +237,7 @@ def _dialect_values(source):
 
 
 _DIALECTS = {}
+_DIALECT_NOT_GIVEN = object()
 
 
 def get_dialect(name):
@@ -264,7 +265,7 @@ def unregister_dialect(name):
     return None
 
 
-def register_dialect(name, dialect="excel", **fmtparams):
+def register_dialect(name, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
     """Validate and register an immutable snapshot of a dialect."""
 
     if not isinstance(name, str):
@@ -280,18 +281,24 @@ def _resolve_dialect(dialect, fmtparams):
 
 
 def _resolve_dialect_for_use(dialect, fmtparams):
-    if dialect is None:
+    if dialect is _DIALECT_NOT_GIVEN or dialect is None:
         source = get_dialect("excel")
+        source_has_quoting = False
         if not fmtparams:
             return source
     elif isinstance(dialect, str):
         source = get_dialect(dialect)
+        source_has_quoting = True
         if not fmtparams:
             return source
     else:
         source = dialect
         if isinstance(source, _Dialect) and not fmtparams:
             return source
+        source_has_quoting = (
+            getattr(source, "quoting", _DIALECT_NOT_GIVEN)
+            is not _DIALECT_NOT_GIVEN
+        )
 
     values = _dialect_values(source)
 
@@ -299,6 +306,13 @@ def _resolve_dialect_for_use(dialect, fmtparams):
         if name not in _DIALECT_ATTRIBUTES:
             raise TypeError(name + " is an invalid keyword argument")
         values[name] = fmtparams[name]
+
+    if (
+        values["quotechar"] is None
+        and "quoting" not in fmtparams
+        and not source_has_quoting
+    ):
+        values["quoting"] = QUOTE_NONE
 
     _validate_dialect(values)
     return _Dialect(values)
@@ -690,7 +704,10 @@ class _Writer:
         self._write_result_known = True
 
         try:
-            row_iterator = iter(row)
+            try:
+                row_iterator = iter(row)
+            except TypeError:
+                raise Error("iterable expected")
             try:
                 first_value = next(row_iterator)
             except StopIteration:
@@ -750,13 +767,13 @@ class _Writer:
         return None
 
 
-def reader(csvfile, dialect="excel", **fmtparams):
+def reader(csvfile, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
     """Return a streaming iterator over CSV records."""
 
     return _Reader(csvfile, _resolve_dialect(dialect, fmtparams))
 
 
-def writer(csvfile, dialect="excel", **fmtparams):
+def writer(csvfile, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
     """Return a streaming CSV writer for a text sink."""
 
     return _Writer(csvfile, _resolve_dialect(dialect, fmtparams))
