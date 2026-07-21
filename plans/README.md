@@ -11,3 +11,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [005 — Source-Faithful CPython CSV Suite](005-source-faithful-cpython-csv-suite.md) | Implemented |
 | [006 — `QUOTE_STRINGS` and `QUOTE_NOTNULL`](006-quote-strings-notnull.md) | Implemented |
 | [007 — Dialect Registry and Unix Dialect](007-dialect-registry-unix.md) | Implemented |
+| [008 — Bounded, Allocation-Conscious `Sniffer`](008-bounded-sniffer.md) | Implemented |

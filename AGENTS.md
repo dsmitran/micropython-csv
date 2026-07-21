@@ -10,5 +10,10 @@
 
 ## Commit Messages
 
-- When creating a commit message, end it with a statement indicating whether
-  AI was used to generate the changes.
+- When creating a commit message, end it with an AI disclosure using one of
+  these exact forms:
+  - `AI-assisted: no.`
+  - `AI-assisted: yes — model: <exact model identifier>; settings: <known
+    generation settings or "not available">.`
+- Include settings such as reasoning effort or service tier when they are
+  known. Never guess a model identifier or setting.

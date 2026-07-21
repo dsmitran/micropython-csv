@@ -298,6 +298,68 @@ class TestMicroPythonCsv(unittest.TestCase):
             csv.writer(sink, quoting=quoting).writerow([EmptyValue()])
             self.assertEqual(sink.value(), '""\r\n')
 
+    def test_sniffer_bounded_analysis_and_errors(self):
+        sniffer = csv.Sniffer()
+
+        dialect = sniffer.sniff("name;value\nAda;1\n")
+        self.assertEqual(dialect.delimiter, ";")
+        self.assertEqual(
+            list(csv.reader(["name;value\n", "Ada;1\n"], dialect)),
+            [["name", "value"], ["Ada", "1"]],
+        )
+
+        self.assertEqual(
+            sniffer.sniff("a,b;c\nd,e;f\n", delimiters=";").delimiter,
+            ";",
+        )
+        self.assertEqual(
+            sniffer.sniff("a\0b\nc\0d\n").delimiter,
+            "\0",
+        )
+
+        plus_lines = ["'a'+ 'b'+ 'c'\n", "'d'+ 'e'+ 'f'\n"]
+        dialect = sniffer.sniff("".join(plus_lines), delimiters="+")
+        self.assertEqual(dialect.delimiter, "+")
+        self.assertEqual(dialect.quotechar, "'")
+        self.assertIs(dialect.skipinitialspace, True)
+        self.assertEqual(
+            list(csv.reader(plus_lines, dialect)),
+            [["a", "b", "c"], ["d", "e", "f"]],
+        )
+
+        section_lines = ["'a'§b§'c'\n", "'d'§e§'f'\n"]
+        dialect = sniffer.sniff(
+            "".join(section_lines), delimiters="§"
+        )
+        self.assertEqual(dialect.delimiter, "§")
+        self.assertEqual(dialect.quotechar, "'")
+        self.assertEqual(
+            list(csv.reader(section_lines, dialect)),
+            [["a", "b", "c"], ["d", "e", "f"]],
+        )
+
+        character_prefix = (
+            ("a" * 31 + "," + "b" * 31 + "\n") * 16
+        )
+        self.assertEqual(len(character_prefix), 1024)
+        self.assertEqual(
+            sniffer.sniff(character_prefix + "x:y\n" * 64).delimiter,
+            ",",
+        )
+
+        line_prefix = "a,b\n" * 64
+        self.assertEqual(
+            sniffer.sniff(line_prefix + "x:y\n" * 64).delimiter,
+            ",",
+        )
+
+        self.assertRaises(TypeError, sniffer.sniff, 1)
+        self.assertRaises(
+            TypeError, sniffer.sniff, "a,b\nc,d\n", 1
+        )
+        self.assertRaises(csv.Error, sniffer.sniff, "\n\n\n")
+        self.assertRaises(csv.Error, sniffer.sniff, "abc\ndef\nghi")
+
     def test_reader_is_lazy_and_reports_physical_line_number(self):
         source = _LineSource(
             ["a,b\r\n", '"long\r\n', 'field",c\r\n', "d,e"]

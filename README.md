@@ -99,6 +99,10 @@ with open("readings.txt", "r") as source:
 - `unregister_dialect(name)` removes a registered name. `get_dialect(name)`
   returns its immutable snapshot, and `list_dialects()` returns a fresh list of
   the currently registered names.
+- `Sniffer().sniff(sample, delimiters=None)` heuristically infers a dialect
+  from a text sample, optionally restricting the delimiter candidates.
+  `Sniffer().has_header(sample)` heuristically determines whether the first
+  record contains column names.
 - `Dialect`, `excel`, `excel_tab`, `unix_dialect`, and `Error`. The built-in
   classes are available through the registered names `"excel"`, `"excel-tab"`,
   and `"unix"`.
@@ -122,6 +126,14 @@ The dialect registry is process-local and retains one fixed-size immutable
 snapshot per registered name. Registry storage therefore grows linearly with
 the number of names retained and is released when a name is unregistered.
 
+`Sniffer` analyzes at most the first 1024 characters and first 64 physical
+lines of a sample, whichever limit is reached first. Its delimiter and quote
+inference uses bounded auxiliary workspace rather than retaining the complete
+sample or a table proportional to its length. `has_header()` examines at most
+21 records after the possible header. Both methods are heuristics and can
+produce different results when decisive evidence lies outside these bounds,
+or can return false positives or negatives for ambiguous data.
+
 On especially small targets, precompile the package to `.mpy` or freeze it into
 the firmware so its bytecode can be loaded with less heap pressure.
 
@@ -136,7 +148,7 @@ caller's responsibility.
 | `QUOTE_STRINGS` and `QUOTE_NOTNULL` | Supported |
 | Dialect registration and immutable named snapshots | Supported |
 | `unix_dialect` and the `"unix"` registered name | Supported |
-| `Sniffer` | Not included |
+| `Sniffer.sniff()` and `Sniffer.has_header()` | Supported with bounded analysis |
 | Dialect copy and pickle behavior | Not included |
 | Exact CPython exception wording and every edge case | Not guaranteed |
 
