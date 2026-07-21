@@ -14,3 +14,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [008 — Bounded, Allocation-Conscious `Sniffer`](008-bounded-sniffer.md) | Implemented |
 | [009 — Match CPython Argument and Default Semantics](009-argument-default-parity.md) | Implemented |
 | [010 — Reader Reentrancy Protection](010-reader-reentrancy.md) | Implemented |
+| [011 — CPython Compatibility Review](011-cpython-compatibility-review.md) | Completed |

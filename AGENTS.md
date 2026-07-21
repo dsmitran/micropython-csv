@@ -2,6 +2,18 @@
 
 - This is a MicroPython project. Target the MicroPython runtime and use only MicroPython-compatible language features, standard-library modules, and dependencies unless the user explicitly requests otherwise.
 
+## Target Hardware
+
+- Treat Raspberry Pi Pico 2 W as the target microcontroller unless the user
+  explicitly selects another board. Before making decisions involving memory,
+  storage, CPU architecture, I/O, networking, or runtime compatibility, read
+  and follow `PICO_2_W_HARDWARE.md`.
+- Base resource decisions on MicroPython-usable capacity rather than raw
+  hardware totals: 520 KiB SRAM is not all Python heap, and the standard
+  MicroPython 1.28 build assigns 2.5 MiB of the 4 MiB flash to its filesystem.
+- When official specifications conflict, prefer the board-specific datasheet
+  and schematic, record the discrepancy, and do not guess.
+
 ## Plan Records
 
 - After implementing a user-approved plan, save that plan as its own Markdown
