@@ -350,6 +350,7 @@ class _Reader:
         self.dialect = dialect
         self.line_num = 0
         self._exhausted = False
+        self._reading = False
         self._field_parts = []
         self._field_chars = []
         self._field_length = 0
@@ -401,164 +402,171 @@ class _Reader:
         row.append(value)
 
     def __next__(self):
-        if self._exhausted:
-            raise StopIteration
+        if self._reading:
+            raise Error("iterator has already advanced the reader")
 
-        row = []
-        state = _START_RECORD
-        unquoted = False
-        saw_line = False
-        self._reset_field()
+        self._reading = True
+        try:
+            if self._exhausted:
+                raise StopIteration
 
-        while True:
-            try:
-                line = next(self._input)
-            except StopIteration:
-                self._exhausted = True
-                if not saw_line:
-                    raise StopIteration
-                if self.dialect.strict:
-                    raise Error("unexpected end of data")
-                self._save_field(row, unquoted)
-                return row
+            row = []
+            state = _START_RECORD
+            unquoted = False
+            saw_line = False
+            self._reset_field()
 
-            saw_line = True
-            self.line_num += 1
-            if not isinstance(line, str):
-                raise Error("iterator should return strings")
+            while True:
+                try:
+                    line = next(self._input)
+                except StopIteration:
+                    self._exhausted = True
+                    if not saw_line:
+                        raise StopIteration
+                    if self.dialect.strict:
+                        raise Error("unexpected end of data")
+                    self._save_field(row, unquoted)
+                    return row
 
-            position = 0
-            line_length = len(line)
-            while position <= line_length:
-                if position == line_length:
-                    character = None
-                else:
-                    character = line[position]
+                saw_line = True
+                self.line_num += 1
+                if not isinstance(line, str):
+                    raise Error("iterator should return strings")
 
-                if state == _START_RECORD:
-                    if character is None:
-                        return row
-                    if character == "\r" or character == "\n":
-                        state = _EAT_CRNL
+                position = 0
+                line_length = len(line)
+                while position <= line_length:
+                    if position == line_length:
+                        character = None
                     else:
-                        state = _START_FIELD
-                        continue
+                        character = line[position]
 
-                elif state == _START_FIELD:
-                    unquoted = True
-                    if character is None:
-                        self._save_field(row, unquoted)
-                        return row
-                    if character == "\r" or character == "\n":
-                        self._save_field(row, unquoted)
-                        state = _EAT_CRNL
-                    elif (
-                        character == self.dialect.quotechar
-                        and self.dialect.quoting != QUOTE_NONE
-                    ):
-                        unquoted = False
-                        state = _IN_QUOTED_FIELD
-                    elif character == self.dialect.escapechar:
-                        state = _ESCAPED_CHAR
-                    elif character == " " and self.dialect.skipinitialspace:
-                        pass
-                    elif character == self.dialect.delimiter:
-                        self._save_field(row, unquoted)
-                    else:
-                        self._append_char(character)
-                        state = _IN_FIELD
-
-                elif state == _IN_FIELD:
-                    if character is None:
-                        self._save_field(row, unquoted)
-                        return row
-                    if character == "\r" or character == "\n":
-                        self._save_field(row, unquoted)
-                        state = _EAT_CRNL
-                    elif character == self.dialect.escapechar:
-                        state = _ESCAPED_CHAR
-                    elif character == self.dialect.delimiter:
-                        self._save_field(row, unquoted)
-                        state = _START_FIELD
-                    else:
-                        self._append_char(character)
-
-                elif state == _ESCAPED_CHAR:
-                    if character is None:
-                        self._append_char("\n")
-                        state = _IN_FIELD
-                    elif character == "\r" or character == "\n":
-                        self._append_char(character)
-                        state = _AFTER_ESCAPED_CRNL
-                    else:
-                        self._append_char(character)
-                        state = _IN_FIELD
-
-                elif state == _AFTER_ESCAPED_CRNL:
-                    if character is None:
-                        pass
-                    elif character == "\r" or character == "\n":
-                        self._save_field(row, unquoted)
-                        state = _EAT_CRNL
-                    elif character == self.dialect.escapechar:
-                        state = _ESCAPED_CHAR
-                    elif character == self.dialect.delimiter:
-                        self._save_field(row, unquoted)
-                        state = _START_FIELD
-                    else:
-                        # Keep this state across a synthetic line boundary.
-                        # The escaped newline makes the following physical
-                        # line part of the same logical record.
-                        self._append_char(character)
-
-                elif state == _IN_QUOTED_FIELD:
-                    if character is None:
-                        pass
-                    elif character == self.dialect.escapechar:
-                        state = _ESCAPE_IN_QUOTED_FIELD
-                    elif character == self.dialect.quotechar:
-                        if self.dialect.doublequote:
-                            state = _QUOTE_IN_QUOTED_FIELD
+                    if state == _START_RECORD:
+                        if character is None:
+                            return row
+                        if character == "\r" or character == "\n":
+                            state = _EAT_CRNL
                         else:
+                            state = _START_FIELD
+                            continue
+
+                    elif state == _START_FIELD:
+                        unquoted = True
+                        if character is None:
+                            self._save_field(row, unquoted)
+                            return row
+                        if character == "\r" or character == "\n":
+                            self._save_field(row, unquoted)
+                            state = _EAT_CRNL
+                        elif (
+                            character == self.dialect.quotechar
+                            and self.dialect.quoting != QUOTE_NONE
+                        ):
+                            unquoted = False
+                            state = _IN_QUOTED_FIELD
+                        elif character == self.dialect.escapechar:
+                            state = _ESCAPED_CHAR
+                        elif character == " " and self.dialect.skipinitialspace:
+                            pass
+                        elif character == self.dialect.delimiter:
+                            self._save_field(row, unquoted)
+                        else:
+                            self._append_char(character)
                             state = _IN_FIELD
-                    else:
-                        self._append_char(character)
 
-                elif state == _ESCAPE_IN_QUOTED_FIELD:
-                    if character is None:
-                        self._append_char("\n")
-                    else:
-                        self._append_char(character)
-                    state = _IN_QUOTED_FIELD
+                    elif state == _IN_FIELD:
+                        if character is None:
+                            self._save_field(row, unquoted)
+                            return row
+                        if character == "\r" or character == "\n":
+                            self._save_field(row, unquoted)
+                            state = _EAT_CRNL
+                        elif character == self.dialect.escapechar:
+                            state = _ESCAPED_CHAR
+                        elif character == self.dialect.delimiter:
+                            self._save_field(row, unquoted)
+                            state = _START_FIELD
+                        else:
+                            self._append_char(character)
 
-                elif state == _QUOTE_IN_QUOTED_FIELD:
-                    if character == self.dialect.quotechar:
-                        self._append_char(character)
+                    elif state == _ESCAPED_CHAR:
+                        if character is None:
+                            self._append_char("\n")
+                            state = _IN_FIELD
+                        elif character == "\r" or character == "\n":
+                            self._append_char(character)
+                            state = _AFTER_ESCAPED_CRNL
+                        else:
+                            self._append_char(character)
+                            state = _IN_FIELD
+
+                    elif state == _AFTER_ESCAPED_CRNL:
+                        if character is None:
+                            pass
+                        elif character == "\r" or character == "\n":
+                            self._save_field(row, unquoted)
+                            state = _EAT_CRNL
+                        elif character == self.dialect.escapechar:
+                            state = _ESCAPED_CHAR
+                        elif character == self.dialect.delimiter:
+                            self._save_field(row, unquoted)
+                            state = _START_FIELD
+                        else:
+                            # Keep this state across a synthetic line boundary.
+                            # The escaped newline makes the following physical
+                            # line part of the same logical record.
+                            self._append_char(character)
+
+                    elif state == _IN_QUOTED_FIELD:
+                        if character is None:
+                            pass
+                        elif character == self.dialect.escapechar:
+                            state = _ESCAPE_IN_QUOTED_FIELD
+                        elif character == self.dialect.quotechar:
+                            if self.dialect.doublequote:
+                                state = _QUOTE_IN_QUOTED_FIELD
+                            else:
+                                state = _IN_FIELD
+                        else:
+                            self._append_char(character)
+
+                    elif state == _ESCAPE_IN_QUOTED_FIELD:
+                        if character is None:
+                            self._append_char("\n")
+                        else:
+                            self._append_char(character)
                         state = _IN_QUOTED_FIELD
-                    elif character == self.dialect.delimiter:
-                        self._save_field(row, unquoted)
-                        state = _START_FIELD
-                    elif character is None:
-                        self._save_field(row, unquoted)
-                        return row
-                    elif character == "\r" or character == "\n":
-                        self._save_field(row, unquoted)
-                        state = _EAT_CRNL
-                    elif self.dialect.strict:
-                        raise Error("delimiter expected after quotechar")
-                    else:
-                        self._append_char(character)
-                        state = _IN_FIELD
 
-                elif state == _EAT_CRNL:
-                    if character == "\r" or character == "\n":
-                        pass
-                    elif character is None:
-                        return row
-                    else:
-                        raise Error("new-line character seen in unquoted field")
+                    elif state == _QUOTE_IN_QUOTED_FIELD:
+                        if character == self.dialect.quotechar:
+                            self._append_char(character)
+                            state = _IN_QUOTED_FIELD
+                        elif character == self.dialect.delimiter:
+                            self._save_field(row, unquoted)
+                            state = _START_FIELD
+                        elif character is None:
+                            self._save_field(row, unquoted)
+                            return row
+                        elif character == "\r" or character == "\n":
+                            self._save_field(row, unquoted)
+                            state = _EAT_CRNL
+                        elif self.dialect.strict:
+                            raise Error("delimiter expected after quotechar")
+                        else:
+                            self._append_char(character)
+                            state = _IN_FIELD
 
-                position += 1
+                    elif state == _EAT_CRNL:
+                        if character == "\r" or character == "\n":
+                            pass
+                        elif character is None:
+                            return row
+                        else:
+                            raise Error("new-line character seen in unquoted field")
+
+                    position += 1
+        finally:
+            self._reading = False
 
 
 class _Writer:

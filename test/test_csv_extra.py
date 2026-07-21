@@ -559,6 +559,81 @@ class TestMicroPythonCsv(unittest.TestCase):
         self.assertEqual(parsed.line_num, 4)
         self.assertRaises(StopIteration, lambda: next(parsed))
 
+    def test_reader_reentrancy_preserves_state_and_source_position(self):
+        class PropagatingSource:
+            def __init__(self):
+                self.reader = None
+                self.calls = 0
+                self._triggered = False
+                self._index = 0
+                self._lines = ("a,b\r\n", "c,d\r\n")
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                self.calls += 1
+                if not self._triggered:
+                    self._triggered = True
+                    next(self.reader)
+                if self._index >= len(self._lines):
+                    raise StopIteration
+                line = self._lines[self._index]
+                self._index += 1
+                return line
+
+        source = PropagatingSource()
+        parsed = csv.reader(source)
+        source.reader = parsed
+
+        self.assertRaises(csv.Error, lambda: next(parsed))
+        self.assertEqual(source.calls, 1)
+        self.assertEqual(parsed.line_num, 0)
+        self.assertEqual(next(parsed), ["a", "b"])
+        self.assertEqual(parsed.line_num, 1)
+        self.assertEqual(next(parsed), ["c", "d"])
+        self.assertEqual(parsed.line_num, 2)
+
+        class CatchingMultilineSource:
+            def __init__(self):
+                self.reader = None
+                self.calls = 0
+                self.reentry_errors = 0
+                self._index = 0
+                self._lines = (
+                    '"left\r\n',
+                    'right",tail\r\n',
+                    "next,row\r\n",
+                )
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                self.calls += 1
+                if self._index == 1:
+                    try:
+                        next(self.reader)
+                    except csv.Error:
+                        self.reentry_errors += 1
+                if self._index >= len(self._lines):
+                    raise StopIteration
+                line = self._lines[self._index]
+                self._index += 1
+                return line
+
+        source = CatchingMultilineSource()
+        parsed = csv.reader(source)
+        source.reader = parsed
+
+        self.assertEqual(next(parsed), ["left\r\nright", "tail"])
+        self.assertEqual(source.reentry_errors, 1)
+        self.assertEqual(source.calls, 2)
+        self.assertEqual(parsed.line_num, 2)
+        self.assertEqual(next(parsed), ["next", "row"])
+        self.assertEqual(source.calls, 3)
+        self.assertEqual(parsed.line_num, 3)
+
     def test_reader_rejects_non_text_input(self):
         self.assertRaises(
             csv.Error, lambda: list(csv.reader([b"a,b\r\n"]))

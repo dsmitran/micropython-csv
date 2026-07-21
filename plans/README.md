@@ -13,3 +13,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [007 — Dialect Registry and Unix Dialect](007-dialect-registry-unix.md) | Implemented |
 | [008 — Bounded, Allocation-Conscious `Sniffer`](008-bounded-sniffer.md) | Implemented |
 | [009 — Match CPython Argument and Default Semantics](009-argument-default-parity.md) | Implemented |
+| [010 — Reader Reentrancy Protection](010-reader-reentrancy.md) | Implemented |

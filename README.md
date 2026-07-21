@@ -86,7 +86,8 @@ with open("readings.txt", "r") as source:
   `QUOTE_NONNUMERIC`, unquoted fields are converted to `float`. With
   `QUOTE_STRINGS`, nonempty unquoted fields are converted to `float` and empty
   unquoted fields become `None`. With `QUOTE_NOTNULL`, empty unquoted fields
-  become `None` while other fields remain strings.
+  become `None` while other fields remain strings. Synchronously reentering the
+  same reader raises `csv.Error` without consuming more input.
 - `writer(csvfile, dialect="excel", **fmtparams)` provides `writerow()` and
   `writerows()`. It writes `None` as an empty field and applies `str()` to
   non-string values. `QUOTE_STRINGS` selects strings for unconditional quoting;
@@ -150,6 +151,10 @@ the firmware so its bytecode can be loaded with less heap pressure.
 
 Inputs and outputs must be **text** streams. Encoding and decoding are the
 caller's responsibility.
+
+Reader reentrancy protection prevents nested `next()` calls on the same reader
+from corrupting parser state. It does not provide synchronization between
+threads or execution contexts.
 
 | Feature | Status |
 | --- | --- |
