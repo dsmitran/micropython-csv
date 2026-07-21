@@ -612,23 +612,17 @@ class TestDialectRegistry(unittest.TestCase):
         expected_dialects = csv.list_dialects() + [name]
         expected_dialects.sort()
         csv.register_dialect(name, myexceltsv)
-        # MicroPython: unittest has no addCleanup; clean up explicitly.
-        try:
-            self.assertEqual(csv.get_dialect(name).delimiter, '\t')
-            got_dialects = sorted(csv.list_dialects())
-            self.assertEqual(expected_dialects, got_dialects)
-        finally:
-            csv.unregister_dialect(name)
+        self.addCleanup(csv.unregister_dialect, name)
+        self.assertEqual(csv.get_dialect(name).delimiter, '\t')
+        got_dialects = sorted(csv.list_dialects())
+        self.assertEqual(expected_dialects, got_dialects)
 
     def test_register_kwargs(self):
         name = 'fedcba'
         csv.register_dialect(name, delimiter=';')
-        # MicroPython: unittest has no addCleanup; clean up explicitly.
-        try:
-            self.assertEqual(csv.get_dialect(name).delimiter, ';')
-            self.assertEqual([['X', 'Y', 'Z']], list(csv.reader(['X;Y;Z'], name)))
-        finally:
-            csv.unregister_dialect(name)
+        self.addCleanup(csv.unregister_dialect, name)
+        self.assertEqual(csv.get_dialect(name).delimiter, ';')
+        self.assertEqual([['X', 'Y', 'Z']], list(csv.reader(['X;Y;Z'], name)))
 
     def test_register_kwargs_override(self):
         class mydialect(csv.Dialect):
@@ -647,18 +641,16 @@ class TestDialectRegistry(unittest.TestCase):
                              skipinitialspace=True,
                              lineterminator='\n',
                              quoting=csv.QUOTE_ALL)
-        # MicroPython: unittest has no addCleanup; clean up explicitly.
-        try:
-            # Ensure that kwargs do override attributes of a dialect class:
-            dialect = csv.get_dialect(name)
-            self.assertEqual(dialect.delimiter, ';')
-            self.assertEqual(dialect.quotechar, "'")
-            self.assertEqual(dialect.doublequote, False)
-            self.assertEqual(dialect.skipinitialspace, True)
-            self.assertEqual(dialect.lineterminator, '\n')
-            self.assertEqual(dialect.quoting, csv.QUOTE_ALL)
-        finally:
-            csv.unregister_dialect(name)
+        self.addCleanup(csv.unregister_dialect, name)
+
+        # Ensure that kwargs do override attributes of a dialect class:
+        dialect = csv.get_dialect(name)
+        self.assertEqual(dialect.delimiter, ';')
+        self.assertEqual(dialect.quotechar, "'")
+        self.assertEqual(dialect.doublequote, False)
+        self.assertEqual(dialect.skipinitialspace, True)
+        self.assertEqual(dialect.lineterminator, '\n')
+        self.assertEqual(dialect.quoting, csv.QUOTE_ALL)
 
     def test_incomplete_dialect(self):
         class myexceltsv(csv.Dialect):
