@@ -1,5 +1,8 @@
 # Copyright (C) 2001 Python Software Foundation
 # csv package unit tests
+#
+# This file is derived from CPython's ``Lib/test/test_csv.py``. Do not add or
+# remove test cases here. Unsupported cases must remain present and be skipped.
 
 import sys
 import unittest

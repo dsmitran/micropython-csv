@@ -8,6 +8,12 @@
   file in `plans\` and update `plans\README.md` with the new entry. Use the
   next numeric prefix and a short descriptive filename.
 
+## CPython-Derived Tests
+
+- `test/test_csv.py` is derived from CPython's `Lib/test/test_csv.py`. Do not
+  add or remove test cases in this file. Keep unsupported test cases present
+  and mark them as skipped instead.
+
 ## Commit Messages
 
 - When creating a commit message, end it with an AI disclosure using one of
