@@ -125,7 +125,8 @@ with open("readings.txt", "r") as source:
 - `QUOTE_MINIMAL`, `QUOTE_ALL`, `QUOTE_NONNUMERIC`, `QUOTE_NONE`,
   `QUOTE_STRINGS`, and `QUOTE_NOTNULL`.
 - `field_size_limit()` reads or changes the maximum field length. The default
-  is 1024 characters; setting a nonnegative limit returns the previous value.
+  is 1024 characters; setting a nonnegative limit, positionally or through
+  `new_limit=`, returns the previous value.
 
 ## Core and optional Sniffer deployments
 
@@ -177,16 +178,24 @@ file size as a proxy for runtime allocation:
 
 | Measurement | Core | Optional Sniffer | Full |
 | --- | ---: | ---: | ---: |
-| Raw source | 30,410 bytes | 21,632 bytes | 52,042 bytes |
-| Precompiled artifact | 8,274 bytes | 4,853 bytes | 13,127 bytes |
+| Raw source | 29,722 bytes | 17,330 bytes | 47,052 bytes |
+| Default `.mpy` | 7,910 bytes | 3,964 bytes | 11,874 bytes |
+| Release `-O3` `.mpy` | 7,127 bytes | 3,509 bytes | 10,636 bytes |
 | Fresh-import heap | `before_csv - after_csv` | `after_csv - after_sniffer` | Sum of both deltas |
 
 The `.mpy` sizes were measured with `mpy-cross` 1.28.0rc0.post2, which
 reports MicroPython 1.28.0-preview and emits `.mpy` v6.3. Generated artifacts
-were removed after measurement. A fresh locked desktop process used 20,288
-bytes for the core import and another 7,840 bytes when activating `Sniffer`;
-these values verify deferred allocation but are not Pico 2 W memory budgets.
-Measure the production board and firmware with the probe above.
+were removed after measurement. `-O3` omits assertions and source-line tables,
+so it is intended for size-focused release builds whose tracebacks do not need
+line numbers. MicroPython discards docstrings independently of this setting.
+
+In equal-path fresh-process measurements on the locked desktop runtime, the
+refactor reduced source-import heap from 20,384 to 20,000 bytes for core and
+from 7,840 to 6,240 additional bytes for `Sniffer`. With `-O3` artifacts, core
+fell from 17,408 to 16,928 bytes and Sniffer activation from 8,416 to 7,200
+bytes. These measurements verify the direction of the change but are not Pico
+2 W memory budgets. Measure the production board and firmware with the probe
+above.
 
 Exact heap thresholds are intentionally not specified: the Pico 2 W's 520
 KiB SRAM is shared with the runtime, stacks, static data, and wireless buffers,
@@ -218,7 +227,9 @@ workspace rather than retaining the complete sample or a table proportional
 to its length. `has_header()` examines at most 21 records after the possible
 header. Both methods are heuristics and can produce different results when
 decisive evidence lies outside these bounds, or can return false positives or
-negatives for ambiguous data.
+negatives for ambiguous data. Header inference uses `complex()` for CPython-
+compatible numeric classification on the Pico 2 W and falls back to `float()`
+on minimal MicroPython builds without complex-number support.
 
 On especially small targets, precompile the package to `.mpy` or freeze it into
 the firmware so its bytecode can be loaded with less heap pressure.
@@ -281,13 +292,16 @@ W, precompile the large modules to [`.mpy` files][mpyfiles] with an `mpy-cross`
 version matching the board's MicroPython firmware:
 
 ```sh
-mpy-cross csv/__init__.py
-mpy-cross csv/_sniffer.py
+mpy-cross -O3 csv/__init__.py
+mpy-cross -O3 csv/_sniffer.py
 mpy-cross test/test_00_csv_lazy_import.py
 mpy-cross test/csv_test_helpers.py
 mpy-cross test/test_csv.py
 mpy-cross test/test_csv_extra.py
 ```
+
+Use the default optimization level instead when deployed tracebacks must retain
+source line numbers.
 
 For a core deployment, copy only `csv/__init__.mpy`; for a full deployment,
 also copy `csv/_sniffer.mpy`. Copy test modules only when running the suite on

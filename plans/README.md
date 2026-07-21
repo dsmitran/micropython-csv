@@ -25,3 +25,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [019 — Relocate the CPython CSV Reference Snapshot](019-relocate-cpython-reference.md) | Implemented |
 | [020 — Pin the CPython 3.14.6 CSV Reference Bundle](020-pin-cpython-csv-reference.md) | Implemented |
 | [021 — Add the CPython 3.14.6 CSV C Core Reference](021-add-cpython-csv-c-core-reference.md) | Implemented |
+| [022 — Smaller CPython-Aligned CSV Internals](022-smaller-cpython-aligned-csv-internals.md) | Implemented |

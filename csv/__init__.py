@@ -84,7 +84,7 @@ class Dialect:
         if self.__class__ is not Dialect:
             self._valid = True
         try:
-            values = _dialect_values(self)
+            values = _dialect_values(self)[0]
             _validate_dialect(values)
         except TypeError as exception:
             raise Error(str(exception))
@@ -120,20 +120,7 @@ class unix_dialect(Dialect):
 
 class _Dialect(Dialect):
     def __init__(self, values):
-        object.__setattr__(
-            self,
-            "_values",
-            (
-                values["delimiter"],
-                values["quotechar"],
-                values["escapechar"],
-                values["doublequote"],
-                values["skipinitialspace"],
-                values["lineterminator"],
-                values["quoting"],
-                values["strict"],
-            ),
-        )
+        object.__setattr__(self, "_values", tuple(values))
 
     def __setattr__(self, name, value):
         raise AttributeError("attribute is read-only")
@@ -196,11 +183,11 @@ def _one_character(name, value, allow_none):
 
 
 def _validate_dialect(values):
-    delimiter = values["delimiter"]
-    quotechar = values["quotechar"]
-    escapechar = values["escapechar"]
-    lineterminator = values["lineterminator"]
-    quoting = values["quoting"]
+    delimiter = values[0]
+    quotechar = values[1]
+    escapechar = values[2]
+    lineterminator = values[5]
+    quoting = values[6]
 
     _one_character("delimiter", delimiter, False)
     _one_character("quotechar", quotechar, True)
@@ -222,41 +209,46 @@ def _validate_dialect(values):
         raise TypeError('bad "quoting" value')
     if quotechar is None and quoting != QUOTE_NONE:
         raise TypeError("quotechar must be set if quoting is enabled")
-    if values["skipinitialspace"]:
+
+    doublequote = bool(values[3])
+    skipinitialspace = bool(values[4])
+    strict = bool(values[7])
+    if skipinitialspace:
         if quotechar == " " or escapechar == " ":
             raise ValueError("space quotechar or escapechar is ambiguous")
 
-    characters = [delimiter]
-    if quotechar is not None:
-        characters.append(quotechar)
-    if escapechar is not None:
-        characters.append(escapechar)
+    if (
+        delimiter in lineterminator
+        or quotechar is not None and quotechar in lineterminator
+        or escapechar is not None and escapechar in lineterminator
+    ):
+        raise ValueError("dialect character occurs in lineterminator")
+    if (
+        delimiter == quotechar
+        or delimiter == escapechar
+        or quotechar is not None and quotechar == escapechar
+    ):
+        raise ValueError("dialect characters must be different")
 
-    index = 0
-    while index < len(characters):
-        character = characters[index]
-        if character in lineterminator:
-            raise ValueError("dialect character occurs in lineterminator")
-        later = index + 1
-        while later < len(characters):
-            if character == characters[later]:
-                raise ValueError("dialect characters must be different")
-            later += 1
-        index += 1
-
-    values["doublequote"] = bool(values["doublequote"])
-    values["skipinitialspace"] = bool(values["skipinitialspace"])
-    values["strict"] = bool(values["strict"])
+    values[3] = doublequote
+    values[4] = skipinitialspace
+    values[7] = strict
 
 
 def _dialect_values(source):
-    values = {}
+    values = []
+    has_quoting = False
     index = 0
     while index < len(_DIALECT_ATTRIBUTES):
         name = _DIALECT_ATTRIBUTES[index]
-        values[name] = getattr(source, name, _DEFAULT_DIALECT_VALUES[index])
+        value = getattr(source, name, _DIALECT_NOT_GIVEN)
+        if value is _DIALECT_NOT_GIVEN:
+            value = _DEFAULT_DIALECT_VALUES[index]
+        elif index == 6:
+            has_quoting = True
+        values.append(value)
         index += 1
-    return values
+    return values, has_quoting
 
 
 _DIALECTS = {}
@@ -275,7 +267,7 @@ def get_dialect(name):
 def list_dialects():
     """Return a new list containing all registered dialect names."""
 
-    return list(_DIALECTS.keys())
+    return list(_DIALECTS)
 
 
 def unregister_dialect(name):
@@ -299,11 +291,11 @@ def register_dialect(name, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
     return None
 
 
-def _resolve_dialect(dialect, fmtparams):
-    return _resolve_dialect_for_use(dialect, fmtparams)
-
-
 def _resolve_dialect_for_use(dialect, fmtparams):
+    for name in fmtparams:
+        if name not in _DIALECT_ATTRIBUTES:
+            raise TypeError(name + " is an invalid keyword argument")
+
     if dialect is _DIALECT_NOT_GIVEN or dialect is None:
         source = _CANONICAL_EXCEL_DIALECT
         source_has_quoting = False
@@ -316,26 +308,27 @@ def _resolve_dialect_for_use(dialect, fmtparams):
             return source
     else:
         source = dialect
-        if isinstance(source, _Dialect) and not fmtparams:
-            return source
-        source_has_quoting = (
-            getattr(source, "quoting", _DIALECT_NOT_GIVEN)
-            is not _DIALECT_NOT_GIVEN
-        )
+        if isinstance(source, _Dialect):
+            if not fmtparams:
+                return source
+            source_has_quoting = True
 
-    values = _dialect_values(source)
+    if isinstance(source, _Dialect):
+        values = list(source._values)
+    else:
+        values, discovered_quoting = _dialect_values(source)
+        if dialect is not _DIALECT_NOT_GIVEN and dialect is not None:
+            source_has_quoting = discovered_quoting
 
     for name in fmtparams:
-        if name not in _DIALECT_ATTRIBUTES:
-            raise TypeError(name + " is an invalid keyword argument")
-        values[name] = fmtparams[name]
+        values[_DIALECT_ATTRIBUTES.index(name)] = fmtparams[name]
 
     if (
-        values["quotechar"] is None
+        values[1] is None
         and "quoting" not in fmtparams
         and not source_has_quoting
     ):
-        values["quoting"] = QUOTE_NONE
+        values[6] = QUOTE_NONE
 
     _validate_dialect(values)
     return _Dialect(values)
@@ -348,17 +341,13 @@ register_dialect("excel-tab", excel_tab)
 register_dialect("unix", unix_dialect)
 
 
-def field_size_limit(*args):
+def field_size_limit(new_limit=_DIALECT_NOT_GIVEN):
     """Get or set the maximum decoded field length in characters."""
 
     global _FIELD_LIMIT
 
-    if len(args) == 0:
+    if new_limit is _DIALECT_NOT_GIVEN:
         return _FIELD_LIMIT
-    if len(args) != 1:
-        raise TypeError("field_size_limit expected at most one argument")
-
-    new_limit = args[0]
     if type(new_limit) is not int:
         raise TypeError("field limit must be an integer")
     if new_limit < 0:
@@ -374,7 +363,6 @@ class _Reader:
         self._input = iter(csvfile)
         self.dialect = dialect
         self.line_num = 0
-        self._exhausted = False
         self._reading = False
         self._field_parts = []
         self._field_chars = []
@@ -398,7 +386,7 @@ class _Reader:
             self._field_parts.append("".join(self._field_chars))
             del self._field_chars[:]
 
-    def _save_field(self, row, unquoted):
+    def _save_field(self, row, unquoted, quoting):
         if self._field_chars:
             self._field_parts.append("".join(self._field_chars))
             del self._field_chars[:]
@@ -413,17 +401,18 @@ class _Reader:
         del self._field_parts[:]
         self._field_length = 0
 
-        if unquoted:
-            if self.dialect.quoting == QUOTE_STRINGS:
-                if value:
-                    value = float(value)
-                else:
-                    value = None
-            elif self.dialect.quoting == QUOTE_NOTNULL:
-                if not value:
-                    value = None
-            elif self.dialect.quoting == QUOTE_NONNUMERIC and value:
-                value = float(value)
+        if (
+            unquoted
+            and not value
+            and quoting in (QUOTE_STRINGS, QUOTE_NOTNULL)
+        ):
+            value = None
+        elif (
+            unquoted
+            and value
+            and quoting in (QUOTE_NONNUMERIC, QUOTE_STRINGS)
+        ):
+            value = float(value)
         row.append(value)
 
     def __next__(self):
@@ -432,31 +421,37 @@ class _Reader:
 
         self._reading = True
         try:
-            if self._exhausted:
-                raise StopIteration
-
             row = []
             state = _START_RECORD
             unquoted = False
             saw_line = False
+            dialect = self.dialect
+            delimiter = dialect.delimiter
+            quotechar = dialect.quotechar
+            escapechar = dialect.escapechar
+            doublequote = dialect.doublequote
+            skipinitialspace = dialect.skipinitialspace
+            quoting = dialect.quoting
+            strict = dialect.strict
+            append_char = self._append_char
+            save_field = self._save_field
             self._reset_field()
 
             while True:
                 try:
                     line = next(self._input)
                 except StopIteration:
-                    self._exhausted = True
                     if not saw_line:
                         raise StopIteration
-                    if self.dialect.strict:
+                    if strict:
                         raise Error("unexpected end of data")
-                    self._save_field(row, unquoted)
+                    save_field(row, unquoted, quoting)
                     return row
 
                 saw_line = True
-                self.line_num += 1
                 if not isinstance(line, str):
                     raise Error("iterator should return strings")
+                self.line_num += 1
 
                 position = 0
                 line_length = len(line)
@@ -478,107 +473,107 @@ class _Reader:
                     elif state == _START_FIELD:
                         unquoted = True
                         if character is None:
-                            self._save_field(row, unquoted)
+                            save_field(row, unquoted, quoting)
                             return row
                         if character == "\r" or character == "\n":
-                            self._save_field(row, unquoted)
+                            save_field(row, unquoted, quoting)
                             state = _EAT_CRNL
                         elif (
-                            character == self.dialect.quotechar
-                            and self.dialect.quoting != QUOTE_NONE
+                            character == quotechar
+                            and quoting != QUOTE_NONE
                         ):
                             unquoted = False
                             state = _IN_QUOTED_FIELD
-                        elif character == self.dialect.escapechar:
+                        elif character == escapechar:
                             state = _ESCAPED_CHAR
-                        elif character == " " and self.dialect.skipinitialspace:
+                        elif character == " " and skipinitialspace:
                             pass
-                        elif character == self.dialect.delimiter:
-                            self._save_field(row, unquoted)
+                        elif character == delimiter:
+                            save_field(row, unquoted, quoting)
                         else:
-                            self._append_char(character)
+                            append_char(character)
                             state = _IN_FIELD
 
                     elif state == _IN_FIELD:
                         if character is None:
-                            self._save_field(row, unquoted)
+                            save_field(row, unquoted, quoting)
                             return row
                         if character == "\r" or character == "\n":
-                            self._save_field(row, unquoted)
+                            save_field(row, unquoted, quoting)
                             state = _EAT_CRNL
-                        elif character == self.dialect.escapechar:
+                        elif character == escapechar:
                             state = _ESCAPED_CHAR
-                        elif character == self.dialect.delimiter:
-                            self._save_field(row, unquoted)
+                        elif character == delimiter:
+                            save_field(row, unquoted, quoting)
                             state = _START_FIELD
                         else:
-                            self._append_char(character)
+                            append_char(character)
 
                     elif state == _ESCAPED_CHAR:
                         if character is None:
-                            self._append_char("\n")
+                            append_char("\n")
                             state = _IN_FIELD
                         elif character == "\r" or character == "\n":
-                            self._append_char(character)
+                            append_char(character)
                             state = _AFTER_ESCAPED_CRNL
                         else:
-                            self._append_char(character)
+                            append_char(character)
                             state = _IN_FIELD
 
                     elif state == _AFTER_ESCAPED_CRNL:
                         if character is None:
                             pass
                         elif character == "\r" or character == "\n":
-                            self._save_field(row, unquoted)
+                            save_field(row, unquoted, quoting)
                             state = _EAT_CRNL
-                        elif character == self.dialect.escapechar:
+                        elif character == escapechar:
                             state = _ESCAPED_CHAR
-                        elif character == self.dialect.delimiter:
-                            self._save_field(row, unquoted)
+                        elif character == delimiter:
+                            save_field(row, unquoted, quoting)
                             state = _START_FIELD
                         else:
                             # Keep this state across a synthetic line boundary.
                             # The escaped newline makes the following physical
                             # line part of the same logical record.
-                            self._append_char(character)
+                            append_char(character)
 
                     elif state == _IN_QUOTED_FIELD:
                         if character is None:
                             pass
-                        elif character == self.dialect.escapechar:
+                        elif character == escapechar:
                             state = _ESCAPE_IN_QUOTED_FIELD
-                        elif character == self.dialect.quotechar:
-                            if self.dialect.doublequote:
+                        elif character == quotechar:
+                            if doublequote:
                                 state = _QUOTE_IN_QUOTED_FIELD
                             else:
                                 state = _IN_FIELD
                         else:
-                            self._append_char(character)
+                            append_char(character)
 
                     elif state == _ESCAPE_IN_QUOTED_FIELD:
                         if character is None:
-                            self._append_char("\n")
+                            append_char("\n")
                         else:
-                            self._append_char(character)
+                            append_char(character)
                         state = _IN_QUOTED_FIELD
 
                     elif state == _QUOTE_IN_QUOTED_FIELD:
-                        if character == self.dialect.quotechar:
-                            self._append_char(character)
+                        if character == quotechar:
+                            append_char(character)
                             state = _IN_QUOTED_FIELD
-                        elif character == self.dialect.delimiter:
-                            self._save_field(row, unquoted)
+                        elif character == delimiter:
+                            save_field(row, unquoted, quoting)
                             state = _START_FIELD
                         elif character is None:
-                            self._save_field(row, unquoted)
+                            save_field(row, unquoted, quoting)
                             return row
                         elif character == "\r" or character == "\n":
-                            self._save_field(row, unquoted)
+                            save_field(row, unquoted, quoting)
                             state = _EAT_CRNL
-                        elif self.dialect.strict:
+                        elif strict:
                             raise Error("delimiter expected after quotechar")
                         else:
-                            self._append_char(character)
+                            append_char(character)
                             state = _IN_FIELD
 
                     elif state == _EAT_CRNL:
@@ -630,7 +625,7 @@ class _Writer:
         for character in text:
             self._emit_char(character)
 
-    def _field_details(self, value, only_field):
+    def _field_details(self, value):
         if value is None:
             text = ""
         elif isinstance(value, str):
@@ -638,52 +633,56 @@ class _Writer:
         else:
             text = str(value)
 
-        if self.dialect.quoting == QUOTE_ALL:
+        dialect = self.dialect
+        quoting = dialect.quoting
+        delimiter = dialect.delimiter
+        quotechar = dialect.quotechar
+        escapechar = dialect.escapechar
+        doublequote = dialect.doublequote
+        skipinitialspace = dialect.skipinitialspace
+        lineterminator = dialect.lineterminator
+
+        if quoting == QUOTE_ALL:
             quoted = True
-        elif self.dialect.quoting == QUOTE_NONNUMERIC:
+        elif quoting == QUOTE_NONNUMERIC:
             quoted = not isinstance(value, _NUMERIC_TYPES)
-        elif self.dialect.quoting == QUOTE_STRINGS:
+        elif quoting == QUOTE_STRINGS:
             quoted = isinstance(value, str)
-        elif self.dialect.quoting == QUOTE_NOTNULL:
+        elif quoting == QUOTE_NOTNULL:
             quoted = value is not None
         else:
             quoted = False
 
-        if only_field and text == "":
-            if self.dialect.quoting == QUOTE_NONE:
-                raise Error("single empty field record must be quoted")
-            quoted = True
-
         if (
             text == ""
-            and self.dialect.delimiter == " "
-            and self.dialect.skipinitialspace
+            and delimiter == " "
+            and skipinitialspace
         ):
-            if self.dialect.quoting == QUOTE_NONE or (
+            if quoting == QUOTE_NONE or (
                 value is None
-                and self.dialect.quoting in (QUOTE_STRINGS, QUOTE_NOTNULL)
+                and quoting in (QUOTE_STRINGS, QUOTE_NOTNULL)
             ):
                 raise Error("empty field must be quoted")
             quoted = True
 
         for character in text:
-            if character == self.dialect.escapechar:
+            if character == escapechar:
                 continue
 
-            if character == self.dialect.quotechar:
-                if self.dialect.quoting == QUOTE_NONE or not self.dialect.doublequote:
-                    if self.dialect.escapechar is None:
+            if character == quotechar:
+                if quoting == QUOTE_NONE or not doublequote:
+                    if escapechar is None:
                         raise Error("need to escape, but no escapechar set")
                 else:
                     quoted = True
             elif (
-                character == self.dialect.delimiter
+                character == delimiter
                 or character == "\r"
                 or character == "\n"
-                or character in self.dialect.lineterminator
+                or character in lineterminator
             ):
-                if self.dialect.quoting == QUOTE_NONE:
-                    if self.dialect.escapechar is None:
+                if quoting == QUOTE_NONE:
+                    if escapechar is None:
                         raise Error("need to escape, but no escapechar set")
                 else:
                     quoted = True
@@ -691,47 +690,50 @@ class _Writer:
         return text, quoted
 
     def _write_field(self, text, quoted):
+        dialect = self.dialect
+        quotechar = dialect.quotechar
+        escapechar = dialect.escapechar
+        quoting = dialect.quoting
+        doublequote = dialect.doublequote
+        delimiter = dialect.delimiter
+        lineterminator = dialect.lineterminator
+        emit_char = self._emit_char
+
         if quoted:
-            self._emit_char(self.dialect.quotechar)
+            emit_char(quotechar)
 
         for character in text:
-            if character == self.dialect.escapechar:
-                self._emit_char(self.dialect.escapechar)
-                self._emit_char(character)
-            elif character == self.dialect.quotechar:
-                if self.dialect.quoting == QUOTE_NONE or not self.dialect.doublequote:
-                    self._emit_char(self.dialect.escapechar)
-                    self._emit_char(character)
+            if character == escapechar:
+                emit_char(escapechar)
+                emit_char(character)
+            elif character == quotechar:
+                if quoting == QUOTE_NONE or not doublequote:
+                    emit_char(escapechar)
+                    emit_char(character)
                 else:
-                    self._emit_char(character)
-                    self._emit_char(character)
+                    emit_char(character)
+                    emit_char(character)
             elif (
                 not quoted
-                and self.dialect.quoting == QUOTE_NONE
+                and quoting == QUOTE_NONE
                 and (
-                    character == self.dialect.delimiter
+                    character == delimiter
                     or character == "\r"
                     or character == "\n"
-                    or character in self.dialect.lineterminator
+                    or character in lineterminator
                 )
             ):
-                self._emit_char(self.dialect.escapechar)
-                self._emit_char(character)
+                emit_char(escapechar)
+                emit_char(character)
             else:
-                self._emit_char(character)
+                emit_char(character)
 
         if quoted:
-            self._emit_char(self.dialect.quotechar)
+            emit_char(quotechar)
 
-    def _write_value(self, value, first, only_field):
-        text, quoted = self._field_details(value, only_field)
-        if not first:
-            self._emit_char(self.dialect.delimiter)
-        self._write_field(text, quoted)
-
-    def _write_prepared(self, text, quoted, first):
-        if not first:
-            self._emit_char(self.dialect.delimiter)
+    def _write_value(self, value):
+        text, quoted = self._field_details(value)
+        self._emit_char(self.dialect.delimiter)
         self._write_field(text, quoted)
 
     def writerow(self, row):
@@ -754,16 +756,16 @@ class _Writer:
                 return None
 
             first_is_none = first_value is None
-            first_text, first_quoted = self._field_details(first_value, False)
+            first_text, first_quoted = self._field_details(first_value)
             del first_value
 
             if first_text:
                 # Emit a nonempty first field before asking a one-pass row
                 # producer for its next potentially large value.
-                self._write_prepared(first_text, first_quoted, True)
+                self._write_field(first_text, first_quoted)
                 del first_text
                 for value in row_iterator:
-                    self._write_value(value, False, False)
+                    self._write_value(value)
                     del value
             else:
                 # Only a sole empty field needs one-item lookahead so it can
@@ -776,15 +778,15 @@ class _Writer:
                         and self.dialect.quoting in (QUOTE_STRINGS, QUOTE_NOTNULL)
                     ):
                         raise Error("single empty field record must be quoted")
-                    self._write_prepared(first_text, True, True)
+                    self._write_field(first_text, True)
                     del first_text
                 else:
-                    self._write_prepared(first_text, first_quoted, True)
+                    self._write_field(first_text, first_quoted)
                     del first_text
-                    self._write_value(second_value, False, False)
+                    self._write_value(second_value)
                     del second_value
                     for value in row_iterator:
-                        self._write_value(value, False, False)
+                        self._write_value(value)
                         del value
 
             self._emit_text(self.dialect.lineterminator)
@@ -806,13 +808,13 @@ class _Writer:
 def reader(csvfile, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
     """Return a streaming iterator over CSV records."""
 
-    return _Reader(csvfile, _resolve_dialect(dialect, fmtparams))
+    return _Reader(csvfile, _resolve_dialect_for_use(dialect, fmtparams))
 
 
 def writer(csvfile, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
     """Return a streaming CSV writer for a text sink."""
 
-    return _Writer(csvfile, _resolve_dialect(dialect, fmtparams))
+    return _Writer(csvfile, _resolve_dialect_for_use(dialect, fmtparams))
 
 
 def _retain_fieldnames(fieldnames):

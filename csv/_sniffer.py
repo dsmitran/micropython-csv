@@ -7,13 +7,16 @@ _SNIFFER_CHARACTER_LIMIT = 1024
 _SNIFFER_LINE_LIMIT = 64
 _SNIFFER_HEADER_ROWS = 21
 
+try:
+    _SNIFFER_NUMBER = complex
+except NameError:
+    _SNIFFER_NUMBER = float
+
 
 def _sniffer_end(data):
     """Return the end of the bounded prefix inspected by ``Sniffer``."""
 
-    end = len(data)
-    if end > _SNIFFER_CHARACTER_LIMIT:
-        end = _SNIFFER_CHARACTER_LIMIT
+    end = min(len(data), _SNIFFER_CHARACTER_LIMIT)
 
     position = 0
     lines = 0
@@ -49,41 +52,19 @@ def _next_physical_line(data, end, start):
     return end, end
 
 
-class _SnifferLines:
-    """Yield one bounded physical line at a time without retaining them."""
+def _sniffer_lines(data, end):
+    """Yield bounded physical lines without retaining them."""
 
-    def __init__(self, data, end):
-        self._data = data
-        self._end = end
-        self._position = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        if self._position >= self._end:
-            raise StopIteration
-
-        start = self._position
-        content_end, self._position = _next_physical_line(
-            self._data, self._end, start
-        )
+    position = 0
+    while position < end:
+        start = position
+        content_end, position = _next_physical_line(data, end, start)
         # Include the physical line ending, as a normal text-file iterator
         # does.  Only this one line is allocated at a time.
-        if self._position > content_end:
-            return self._data[start:self._position]
-        return self._data[start:content_end]
-
-
-def _sniffer_nonempty_lines(data, end):
-    count = 0
-    start = 0
-    while start < end:
-        content_end, next_start = _next_physical_line(data, end, start)
-        if content_end != start:
-            count += 1
-        start = next_start
-    return count
+        if position > content_end:
+            yield data[start:position]
+        else:
+            yield data[start:content_end]
 
 
 def _sniffer_delimiter_mode(data, end, delimiter, row_limit):
@@ -94,37 +75,18 @@ def _sniffer_delimiter_mode(data, end, delimiter, row_limit):
     while start < end and len(counts) < row_limit:
         content_end, next_start = _next_physical_line(data, end, start)
         if content_end != start:
-            frequency = 0
-            position = start
-            while position < content_end:
-                if data[position] == delimiter:
-                    frequency += 1
-                position += 1
-            counts.append(frequency)
+            counts.append(data.count(delimiter, start, content_end))
         start = next_start
 
     if not counts:
         return 0, 0
 
-    mode = counts[0]
-    mode_rows = 0
-    index = 0
-    while index < len(counts):
-        candidate = counts[index]
-        candidate_rows = 0
-        other = 0
-        while other < len(counts):
-            if counts[other] == candidate:
-                candidate_rows += 1
-            other += 1
-        if candidate_rows > mode_rows:
-            mode = candidate
-            mode_rows = candidate_rows
-        index += 1
+    mode = max(counts, key=counts.count)
+    mode_rows = counts.count(mode)
 
     # Subtract all rows belonging to other frequency buckets.  A tied mode
     # therefore has an adjusted score of zero regardless of insertion order.
-    return mode, mode_rows - (len(counts) - mode_rows)
+    return mode, mode_rows * 2 - len(counts)
 
 
 def _sniffer_candidates(delimiters):
@@ -132,7 +94,7 @@ def _sniffer_candidates(delimiters):
         value = 0
         while value < 127:
             character = chr(value)
-            if character != "\r" and character != "\n":
+            if character not in "\r\n":
                 yield character
             value += 1
         return
@@ -140,35 +102,13 @@ def _sniffer_candidates(delimiters):
     index = 0
     while index < len(delimiters):
         character = delimiters[index]
-        if character != "\r" and character != "\n":
+        if character not in "\r\n":
             previous = 0
             while previous < index and delimiters[previous] != character:
                 previous += 1
             if previous == index:
                 yield character
         index += 1
-
-
-def _sniffer_skipinitialspace(data, end, delimiter):
-    start = 0
-    while start < end:
-        content_end, next_start = _next_physical_line(data, end, start)
-        if content_end != start:
-            delimiters = 0
-            followed_by_space = 0
-            position = start
-            while position < content_end:
-                if data[position] == delimiter:
-                    delimiters += 1
-                    if (
-                        position + 1 < content_end
-                        and data[position + 1] == " "
-                    ):
-                        followed_by_space += 1
-                position += 1
-            return delimiters == followed_by_space
-        start = next_start
-    return False
 
 
 def _sniffer_is_word(character):
@@ -191,10 +131,7 @@ def _sniffer_is_quote_delimiter(character, delimiters=None):
         delimiters is not None and character in delimiters
     )
     return (
-        character != "\r"
-        and character != "\n"
-        and character != "'"
-        and character != '"'
+        character not in "\r\n'\""
         and (explicitly_allowed or not _sniffer_is_word(character))
     )
 
@@ -202,16 +139,14 @@ def _sniffer_is_quote_delimiter(character, delimiters=None):
 def _sniffer_line_start(data, position):
     return (
         position == 0
-        or data[position - 1] == "\n"
-        or data[position - 1] == "\r"
+        or data[position - 1] in "\r\n"
     )
 
 
 def _sniffer_line_end(data, end, position):
     return (
         position >= end
-        or data[position] == "\n"
-        or data[position] == "\r"
+        or data[position] in "\r\n"
     )
 
 
@@ -404,58 +339,6 @@ def _sniffer_doublequote(data, end, delimiter, quotechar):
     return False
 
 
-def _sniffer_float(value):
-    try:
-        float(value)
-        return True
-    except (ValueError, OverflowError, TypeError):
-        return False
-
-
-def _sniffer_number(value):
-    if _sniffer_float(value):
-        return True
-
-    # Prefer the runtime's own complex parser when that optional type exists.
-    try:
-        complex(value)
-        return True
-    except (ValueError, OverflowError, TypeError, NameError):
-        pass
-
-    # Small ports may omit ``complex``.  Recognize its common textual forms
-    # so header inference remains portable (notably ``j`` and ``1+1j``).
-    text = value.strip()
-    if len(text) >= 2 and text[0] == "(" and text[-1] == ")":
-        text = text[1:-1].strip()
-    if not text or (text[-1] != "j" and text[-1] != "J"):
-        return False
-
-    body = text[:-1]
-    if body == "" or body == "+" or body == "-":
-        return True
-
-    split = -1
-    position = 1
-    while position < len(body):
-        character = body[position]
-        if character == "+" or character == "-":
-            if body[position - 1] != "e" and body[position - 1] != "E":
-                split = position
-        position += 1
-
-    if split < 0:
-        return _sniffer_float(body)
-
-    real = body[:split]
-    imaginary = body[split:]
-    if imaginary == "+" or imaginary == "-":
-        imaginary_valid = True
-    else:
-        imaginary_valid = _sniffer_float(imaginary)
-    return _sniffer_float(real) and imaginary_valid
-
-
 class Sniffer:
     """Infer a dialect and probable header from a bounded text sample."""
 
@@ -496,11 +379,6 @@ class Sniffer:
         return dialect
 
     def _guess_quote_and_delimiter(self, data, delimiters):
-        if not isinstance(data, str):
-            raise TypeError("sample must be a string")
-        if delimiters is not None and not isinstance(delimiters, str):
-            raise TypeError("delimiters must be a string or None")
-
         end = _sniffer_end(data)
         family = 1
         result = None
@@ -514,21 +392,11 @@ class Sniffer:
             return "", False, None, False
 
         quotechars, quote_counts, chars, counts, spaces = result
-        quote_index = 0
-        index = 1
-        while index < len(quotechars):
-            if quote_counts[index] > quote_counts[quote_index]:
-                quote_index = index
-            index += 1
+        quote_index = quote_counts.index(max(quote_counts))
         quotechar = quotechars[quote_index]
 
         if chars:
-            delimiter_index = 0
-            index = 1
-            while index < len(chars):
-                if counts[index] > counts[delimiter_index]:
-                    delimiter_index = index
-                index += 1
+            delimiter_index = counts.index(max(counts))
             delimiter = chars[delimiter_index]
             skipinitialspace = (
                 counts[delimiter_index] == spaces[delimiter_index]
@@ -543,19 +411,22 @@ class Sniffer:
         return quotechar, doublequote, delimiter, skipinitialspace
 
     def _guess_delimiter(self, data, delimiters):
-        if not isinstance(data, str):
-            raise TypeError("sample must be a string")
-        if delimiters is not None and not isinstance(delimiters, str):
-            raise TypeError("delimiters must be a string or None")
-
         end = _sniffer_end(data)
-        rows = _sniffer_nonempty_lines(data, end)
+        rows = 0
+        start = 0
+        first_start = first_end = 0
+        while start < end:
+            content_end, next_start = _next_physical_line(data, end, start)
+            if content_end != start:
+                if rows == 0:
+                    first_start = start
+                    first_end = content_end
+                rows += 1
+            start = next_start
         if rows == 0:
             return "", False
 
-        chunk = rows
-        if chunk > 10:
-            chunk = 10
+        chunk = min(rows, 10)
         checkpoint = chunk
         while checkpoint <= rows:
             best_adjusted = 0
@@ -566,21 +437,15 @@ class Sniffer:
                 if expected > 0 and adjusted > best_adjusted:
                     best_adjusted = adjusted
 
-            threshold = 100
-            while (
-                threshold >= 90
-                and best_adjusted * 100 < threshold * checkpoint
-            ):
-                threshold -= 1
+            threshold = best_adjusted * 100 // checkpoint
 
-            if threshold >= 90 and best_adjusted > 0:
+            if threshold >= 90:
                 qualified = 0
                 sole = ""
                 preferred = ""
                 preferred_rank = len(self.preferred)
                 dominant = ""
-                dominant_expected = -1
-                dominant_adjusted = -1
+                dominant_key = None
 
                 for candidate in _sniffer_candidates(delimiters):
                     expected, adjusted = _sniffer_delimiter_mode(
@@ -588,7 +453,6 @@ class Sniffer:
                     )
                     if (
                         expected <= 0
-                        or adjusted <= 0
                         or adjusted * 100 < threshold * checkpoint
                     ):
                         continue
@@ -605,21 +469,10 @@ class Sniffer:
                         preferred = candidate
                         preferred_rank = rank
 
-                    if (
-                        expected > dominant_expected
-                        or (
-                            expected == dominant_expected
-                            and adjusted > dominant_adjusted
-                        )
-                        or (
-                            expected == dominant_expected
-                            and adjusted == dominant_adjusted
-                            and (not dominant or candidate > dominant)
-                        )
-                    ):
+                    key = (expected, adjusted, candidate)
+                    if dominant_key is None or key > dominant_key:
                         dominant = candidate
-                        dominant_expected = expected
-                        dominant_adjusted = adjusted
+                        dominant_key = key
 
                 if qualified == 1:
                     delimiter = sole
@@ -627,8 +480,11 @@ class Sniffer:
                     delimiter = preferred
                 else:
                     delimiter = dominant
-                return delimiter, _sniffer_skipinitialspace(
-                    data, end, delimiter
+                return delimiter, (
+                    data.count(delimiter, first_start, first_end)
+                    == data.count(
+                        delimiter + " ", first_start, first_end
+                    )
                 )
 
             if checkpoint == rows:
@@ -647,7 +503,7 @@ class Sniffer:
 
         end = _sniffer_end(sample)
         csv_reader = reader(
-            _SnifferLines(sample, end), self.sniff(sample)
+            _sniffer_lines(sample, end), self.sniff(sample)
         )
         header = next(csv_reader)
         columns = len(header)
@@ -669,9 +525,10 @@ class Sniffer:
             while column < columns:
                 old_type = column_types[column]
                 if old_type != -2:
-                    if _sniffer_number(row[column]):
+                    try:
+                        _SNIFFER_NUMBER(row[column])
                         new_type = -1
-                    else:
+                    except (ValueError, OverflowError, TypeError):
                         new_type = len(row[column])
 
                     if old_type is None:
@@ -696,10 +553,12 @@ class Sniffer:
                     votes += 1
                 else:
                     votes -= 1
-            elif _sniffer_number(header[column]):
-                votes -= 1
             else:
-                votes += 1
+                try:
+                    _SNIFFER_NUMBER(header[column])
+                    votes -= 1
+                except (ValueError, OverflowError, TypeError):
+                    votes += 1
             column += 1
 
         return votes > 0

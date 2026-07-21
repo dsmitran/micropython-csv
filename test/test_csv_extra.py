@@ -246,6 +246,90 @@ class TestMicroPythonCsv(unittest.TestCase):
         self.assertRaises(csv.Error, csv.get_dialect, name)
         self.assertRaises(csv.Error, csv.unregister_dialect, name)
 
+        class BooleanValue:
+            def __init__(self, value):
+                self.value = value
+                self.calls = 0
+
+            def __bool__(self):
+                self.calls += 1
+                return self.value
+
+        attributes = (
+            "delimiter",
+            "quotechar",
+            "escapechar",
+            "doublequote",
+            "skipinitialspace",
+            "lineterminator",
+            "quoting",
+            "strict",
+        )
+        doublequote = BooleanValue(True)
+        skipinitialspace = BooleanValue(False)
+        strict = BooleanValue(False)
+        values = (
+            ",",
+            '"',
+            None,
+            doublequote,
+            skipinitialspace,
+            "\r\n",
+            csv.QUOTE_MINIMAL,
+            strict,
+        )
+
+        class CountingDialect:
+            def __init__(self):
+                self.accesses = []
+
+            def __getattr__(self, attribute):
+                try:
+                    index = attributes.index(attribute)
+                except ValueError:
+                    raise AttributeError(attribute)
+                self.accesses.append(attribute)
+                return values[index]
+
+        source = CountingDialect()
+        dialect = csv.reader([], source).dialect
+        self.assertEqual(source.accesses, list(attributes))
+        self.assertEqual(doublequote.calls, 1)
+        self.assertEqual(skipinitialspace.calls, 1)
+        self.assertEqual(strict.calls, 1)
+        self.assertIs(dialect.doublequote, True)
+        self.assertIs(dialect.skipinitialspace, False)
+        self.assertIs(dialect.strict, False)
+
+        source = CountingDialect()
+        self.assertRaises(
+            TypeError,
+            csv.reader,
+            [],
+            source,
+            badargument=None,
+        )
+        self.assertEqual(source.accesses, [])
+
+        doublequote = BooleanValue(True)
+        skipinitialspace = BooleanValue(False)
+        strict = BooleanValue(False)
+        values = (
+            "::",
+            '"',
+            None,
+            doublequote,
+            skipinitialspace,
+            "\r\n",
+            csv.QUOTE_MINIMAL,
+            strict,
+        )
+        source = CountingDialect()
+        self.assertRaises(TypeError, csv.reader, [], source)
+        self.assertEqual(doublequote.calls, 0)
+        self.assertEqual(skipinitialspace.calls, 0)
+        self.assertEqual(strict.calls, 0)
+
     def test_implicit_dialect_defaults_ignore_excel_registry_changes(self):
         original_excel = csv.get_dialect("excel")
         default_name = "implicit-default"
@@ -717,8 +801,53 @@ class TestMicroPythonCsv(unittest.TestCase):
             ";",
         )
         self.assertEqual(
+            sniffer.sniff(
+                '"a","b";x\n"c","d";y\n', delimiters=";"
+            ).delimiter,
+            ";",
+        )
+        self.assertRaises(
+            csv.Error,
+            lambda: sniffer.sniff("a,b\nc,d\n", delimiters=";"),
+        )
+        self.assertEqual(
             sniffer.sniff("a\0b\nc\0d\n").delimiter,
             "\0",
+        )
+
+        self.assertEqual(
+            sniffer.sniff("a,b;c\nx,y,z;w\n", delimiters=",;").delimiter,
+            ";",
+        )
+
+        crlf_sample = "name;value\r\nAda;1\r\nBob;2\r\n"
+        self.assertEqual(sniffer.sniff(crlf_sample).delimiter, ";")
+        self.assertIs(sniffer.has_header(crlf_sample), True)
+
+        import csv._sniffer as sniffer_module
+
+        physical_lines = "a,b\r\nc,d\re,f\nlast"
+        lines = sniffer_module._sniffer_lines(
+            physical_lines, len(physical_lines)
+        )
+        self.assertIs(iter(lines), lines)
+        self.assertEqual(next(lines), "a,b\r\n")
+        self.assertEqual(next(lines), "c,d\r")
+        self.assertEqual(next(lines), "e,f\n")
+        self.assertEqual(next(lines), "last")
+        self.assertRaises(StopIteration, lambda: next(lines))
+
+        complex_sample = (
+            "name,city\n"
+            "1+2j,3+4j\n"
+            "5+6j,7+8j\n"
+        )
+        self.assertIs(sniffer.has_header(complex_sample), True)
+        self.assertIs(
+            sniffer.has_header(
+                "1+2j,3+4j\n5+6j,7+8j\n"
+            ),
+            False,
         )
 
         plus_lines = ["'a'+ 'b'+ 'c'\n", "'d'+ 'e'+ 'f'\n"]
@@ -871,6 +1000,44 @@ class TestMicroPythonCsv(unittest.TestCase):
         )
         self.assertRaises(TypeError, lambda: csv.reader(123))
 
+        source = _LineSource(["a,b\r\n", 3, "c,d\r\n"])
+        parsed = csv.reader(source)
+        self.assertEqual(next(parsed), ["a", "b"])
+        self.assertEqual(parsed.line_num, 1)
+        self.assertRaises(csv.Error, lambda: next(parsed))
+        self.assertEqual(source.consumed, 2)
+        self.assertEqual(parsed.line_num, 1)
+        self.assertEqual(next(parsed), ["c", "d"])
+        self.assertEqual(source.consumed, 3)
+        self.assertEqual(parsed.line_num, 2)
+
+        class ResumableSource:
+            def __init__(self):
+                self.index = 0
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                index = self.index
+                self.index += 1
+                if index == 0:
+                    return "first,row\r\n"
+                if index == 1:
+                    raise StopIteration
+                if index == 2:
+                    return "second,row\r\n"
+                raise StopIteration
+
+        parsed = csv.reader(ResumableSource())
+        self.assertEqual(next(parsed), ["first", "row"])
+        self.assertEqual(parsed.line_num, 1)
+        self.assertRaises(StopIteration, lambda: next(parsed))
+        self.assertEqual(parsed.line_num, 1)
+        self.assertEqual(next(parsed), ["second", "row"])
+        self.assertEqual(parsed.line_num, 2)
+        self.assertRaises(StopIteration, lambda: next(parsed))
+
     def test_field_size_limit_default_boundaries_and_validation(self):
         original = csv.field_size_limit()
         self.assertEqual(original, 1024)
@@ -889,6 +1056,13 @@ class TestMicroPythonCsv(unittest.TestCase):
             self.assertRaises(
                 csv.Error,
                 lambda: _read(["123456789\r\n"], strict=True),
+            )
+            previous = csv.field_size_limit(new_limit=7)
+            self.assertEqual(previous, 8)
+            self.assertEqual(csv.field_size_limit(), 7)
+            self.assertEqual(_read(["1234567\r\n"]), [["1234567"]])
+            self.assertRaises(
+                csv.Error, lambda: _read(["12345678\r\n"])
             )
             self.assertRaises(ValueError, lambda: csv.field_size_limit(-1))
             self.assertRaises(TypeError, lambda: csv.field_size_limit(1.5))
