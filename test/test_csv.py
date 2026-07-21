@@ -11,40 +11,11 @@ from io import StringIO
 # MicroPython: make the project package importable during direct execution.
 if "." not in sys.path:
     sys.path.insert(0, ".")
+if "test" not in sys.path:
+    sys.path.insert(0, "test")
 
 import csv
-
-
-def TemporaryFile(*args, **kwargs):
-    # MicroPython: use an in-memory text stream instead of tempfile.
-    return StringIO()
-
-
-def permutations(values):
-    # MicroPython: constant-storage replacement for itertools.permutations.
-    values = list(values)
-    counters = [0] * len(values)
-    yield tuple(values)
-    index = 0
-    while index < len(values):
-        if counters[index] < index:
-            if index % 2 == 0:
-                swap_index = 0
-            else:
-                swap_index = counters[index]
-            values[swap_index], values[index] = (
-                values[index], values[swap_index]
-            )
-            yield tuple(values)
-            counters[index] += 1
-            index = 0
-        else:
-            counters[index] = 0
-            index += 1
-
-
-# MicroPython: dict preserves insertion order; OrderedDict is unavailable.
-OrderedDict = dict
+from csv_test_helpers import OrderedDict, TemporaryFile, permutations
 
 
 class BadIterable:
