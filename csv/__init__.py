@@ -241,8 +241,8 @@ def _dialect_values(source):
     index = 0
     while index < len(_DIALECT_ATTRIBUTES):
         name = _DIALECT_ATTRIBUTES[index]
-        value = getattr(source, name, _DIALECT_NOT_GIVEN)
-        if value is _DIALECT_NOT_GIVEN:
+        value = getattr(source, name, _UNSET)
+        if value is _UNSET:
             value = _DEFAULT_DIALECT_VALUES[index]
         elif index == 6:
             has_quoting = True
@@ -252,7 +252,7 @@ def _dialect_values(source):
 
 
 _DIALECTS = {}
-_DIALECT_NOT_GIVEN = object()
+_UNSET = object()
 
 
 def get_dialect(name):
@@ -280,7 +280,7 @@ def unregister_dialect(name):
     return None
 
 
-def register_dialect(name, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
+def register_dialect(name, dialect=_UNSET, **fmtparams):
     """Validate and register an immutable snapshot of a dialect."""
 
     if not isinstance(name, str):
@@ -296,7 +296,7 @@ def _resolve_dialect_for_use(dialect, fmtparams):
         if name not in _DIALECT_ATTRIBUTES:
             raise TypeError(name + " is an invalid keyword argument")
 
-    if dialect is _DIALECT_NOT_GIVEN or dialect is None:
+    if dialect is _UNSET or dialect is None:
         source = _CANONICAL_EXCEL_DIALECT
         source_has_quoting = False
         if not fmtparams:
@@ -317,7 +317,7 @@ def _resolve_dialect_for_use(dialect, fmtparams):
         values = list(source._values)
     else:
         values, discovered_quoting = _dialect_values(source)
-        if dialect is not _DIALECT_NOT_GIVEN and dialect is not None:
+        if dialect is not _UNSET and dialect is not None:
             source_has_quoting = discovered_quoting
 
     for name in fmtparams:
@@ -341,12 +341,12 @@ register_dialect("excel-tab", excel_tab)
 register_dialect("unix", unix_dialect)
 
 
-def field_size_limit(new_limit=_DIALECT_NOT_GIVEN):
+def field_size_limit(new_limit=_UNSET):
     """Get or set the maximum decoded field length in characters."""
 
     global _FIELD_LIMIT
 
-    if new_limit is _DIALECT_NOT_GIVEN:
+    if new_limit is _UNSET:
         return _FIELD_LIMIT
     if type(new_limit) is not int:
         raise TypeError("field limit must be an integer")
@@ -601,20 +601,22 @@ class _Writer:
         self._write = write
         self.dialect = dialect
         self._output_chars = []
-        self._write_total = 0
-        self._write_result_known = True
+        self._write_result = _UNSET
 
     def _flush(self):
-        if not self._output_chars:
+        previous_result = self._write_result
+        if not self._output_chars and previous_result is not _UNSET:
             return
 
         text = "".join(self._output_chars)
         del self._output_chars[:]
         result = self._write(text)
-        if isinstance(result, int):
-            self._write_total += result
+        if previous_result is _UNSET:
+            self._write_result = result
+        elif isinstance(previous_result, int) and isinstance(result, int):
+            self._write_result = previous_result + result
         else:
-            self._write_result_known = False
+            self._write_result = None
 
     def _emit_char(self, character):
         self._output_chars.append(character)
@@ -738,8 +740,7 @@ class _Writer:
 
     def writerow(self, row):
         del self._output_chars[:]
-        self._write_total = 0
-        self._write_result_known = True
+        self._write_result = _UNSET
 
         try:
             try:
@@ -751,9 +752,9 @@ class _Writer:
             except StopIteration:
                 self._emit_text(self.dialect.lineterminator)
                 self._flush()
-                if self._write_result_known:
-                    return self._write_total
-                return None
+                result = self._write_result
+                self._write_result = _UNSET
+                return result
 
             first_is_none = first_value is None
             first_text, first_quoted = self._field_details(first_value)
@@ -793,11 +794,12 @@ class _Writer:
             self._flush()
         except:
             del self._output_chars[:]
+            self._write_result = _UNSET
             raise
 
-        if self._write_result_known:
-            return self._write_total
-        return None
+        result = self._write_result
+        self._write_result = _UNSET
+        return result
 
     def writerows(self, rows):
         for row in rows:
@@ -805,13 +807,13 @@ class _Writer:
         return None
 
 
-def reader(csvfile, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
+def reader(csvfile, dialect=_UNSET, **fmtparams):
     """Return a streaming iterator over CSV records."""
 
     return _Reader(csvfile, _resolve_dialect_for_use(dialect, fmtparams))
 
 
-def writer(csvfile, dialect=_DIALECT_NOT_GIVEN, **fmtparams):
+def writer(csvfile, dialect=_UNSET, **fmtparams):
     """Return a streaming CSV writer for a text sink."""
 
     return _Writer(csvfile, _resolve_dialect_for_use(dialect, fmtparams))

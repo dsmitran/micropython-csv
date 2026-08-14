@@ -26,3 +26,4 @@ Implemented user-approved plans are recorded here in numeric order.
 | [020 — Pin the CPython 3.14.6 CSV Reference Bundle](020-pin-cpython-csv-reference.md) | Implemented |
 | [021 — Add the CPython 3.14.6 CSV C Core Reference](021-add-cpython-csv-c-core-reference.md) | Implemented |
 | [022 — Smaller CPython-Aligned CSV Internals](022-smaller-cpython-aligned-csv-internals.md) | Implemented |
+| [023 — Writer Callback and Nested-Call Parity](023-writer-callback-nested-call-parity.md) | Implemented |

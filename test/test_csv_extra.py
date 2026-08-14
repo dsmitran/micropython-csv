@@ -64,6 +64,77 @@ class _MixedReturnSink(_RecordingSink):
         return len(text)
 
 
+class _ResultSink:
+    """Text sink returning the same configured object for every call."""
+
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+
+    def write(self, text):
+        self.calls.append(text)
+        return self.result
+
+
+class _FailThenReturnSink:
+    """Fail on the second chunk, then return a configured object."""
+
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+
+    def write(self, text):
+        self.calls.append(text)
+        if len(self.calls) == 2:
+            raise _WriteFailure("write failed")
+        if len(self.calls) > 2:
+            return self.result
+        return len(text)
+
+
+class _ReentrantSink:
+    """Reenter the writer during its first outer write callback."""
+
+    def __init__(
+        self,
+        outer_result,
+        inner_result,
+        outer_lengths=False,
+        reenter_on=0,
+    ):
+        self.outer_result = outer_result
+        self.inner_result = inner_result
+        self.outer_lengths = outer_lengths
+        self.reenter_on = reenter_on
+        self.calls = []
+        self.writer = None
+        self.inner_write_result = None
+        self._inside = False
+        self._reentered = False
+        self._outer_calls = 0
+
+    def write(self, text):
+        self.calls.append(text)
+        if self._inside:
+            return self.inner_result
+
+        should_reenter = (
+            not self._reentered and self._outer_calls == self.reenter_on
+        )
+        self._outer_calls += 1
+        if should_reenter:
+            self._reentered = True
+            self._inside = True
+            try:
+                self.inner_write_result = self.writer.writerow(["inner"])
+            finally:
+                self._inside = False
+
+        if self.outer_lengths:
+            return len(text)
+        return self.outer_result
+
+
 class _WriteFailure(Exception):
     pass
 
@@ -1111,22 +1182,89 @@ class TestMicroPythonCsv(unittest.TestCase):
         self.assertEqual(sink.value(), "a,1\r\nb,2\r\n")
 
     def test_writer_return_values_and_write_errors(self):
-        sink = _NoneSink()
-        result = csv.writer(sink).writerow(["a", "b"])
-        self.assertIsNone(result)
-        self.assertEqual("".join(sink.calls), "a,b\r\n")
+        arbitrary_result = object()
+        for expected in (
+            None,
+            True,
+            False,
+            17,
+            "sink result",
+            arbitrary_result,
+        ):
+            sink = _ResultSink(expected)
+            result = csv.writer(sink).writerow(["a", "b"])
+            self.assertIs(result, expected)
+            self.assertEqual(sink.calls, ["a,b\r\n"])
+
+        empty_result = object()
+        sink = _ResultSink(empty_result)
+        result = csv.writer(sink, lineterminator="").writerow([])
+        self.assertIs(result, empty_result)
+        self.assertEqual(sink.calls, [""])
+
+        sink = _RecordingSink(self)
+        exact_chunk = ("x" * 62) + "\r\n"
+        result = csv.writer(sink).writerow(["x" * 62])
+        self.assertEqual(result, 64)
+        self.assertEqual(sink.calls, [exact_chunk])
+
+        sink = _RecordingSink(self)
+        field = "x" * 130
+        result = csv.writer(sink).writerow([field])
+        self.assertEqual(result, len(field) + 2)
+        self.assertEqual(sink.value(), field + "\r\n")
+        self.assertTrue(len(sink.calls) > 2)
 
         sink = _MixedReturnSink(self)
-        field = "x" * 130
         result = csv.writer(sink).writerow([field])
         self.assertIsNone(result)
         self.assertEqual(sink.value(), field + "\r\n")
         self.assertTrue(len(sink.calls) > 2)
 
+        outer_result = object()
+        inner_result = object()
+        sink = _ReentrantSink(outer_result, inner_result)
+        writer = csv.writer(sink)
+        sink.writer = writer
+        result = writer.writerow(["outer"])
+        self.assertIs(result, outer_result)
+        self.assertIs(sink.inner_write_result, inner_result)
+        self.assertEqual(sink.calls, ["outer\r\n", "inner\r\n"])
+
+        inner_result = object()
+        sink = _ReentrantSink(
+            None,
+            inner_result,
+            outer_lengths=True,
+            reenter_on=1,
+        )
+        writer = csv.writer(sink)
+        sink.writer = writer
+        result = writer.writerow([field])
+        self.assertEqual(result, len(field) + 2)
+        self.assertIs(sink.inner_write_result, inner_result)
+        self.assertEqual(sink.calls[0], "x" * 64)
+        self.assertEqual(sink.calls[1], "x" * 64)
+        self.assertEqual(sink.calls[2], "inner\r\n")
+        self.assertEqual(
+            "".join((sink.calls[0], sink.calls[1]) + tuple(sink.calls[3:])),
+            field + "\r\n",
+        )
+        for call in sink.calls:
+            self.assertTrue(len(call) <= 64)
+
         self.assertRaises(
             _WriteFailure,
             lambda: csv.writer(_FailingSink()).writerow(["a", "b"]),
         )
+
+        recovered_result = object()
+        sink = _FailThenReturnSink(recovered_result)
+        writer = csv.writer(sink)
+        self.assertRaises(_WriteFailure, lambda: writer.writerow([field]))
+        result = writer.writerow(["recovered"])
+        self.assertIs(result, recovered_result)
+        self.assertEqual(sink.calls[2], "recovered\r\n")
 
     def test_dict_reader_infers_header_lazily_and_tracks_line_num(self):
         source = _LineSource(

@@ -178,9 +178,9 @@ file size as a proxy for runtime allocation:
 
 | Measurement | Core | Optional Sniffer | Full |
 | --- | ---: | ---: | ---: |
-| Raw source | 29,722 bytes | 17,330 bytes | 47,052 bytes |
-| Default `.mpy` | 7,910 bytes | 3,964 bytes | 11,874 bytes |
-| Release `-O3` `.mpy` | 7,127 bytes | 3,509 bytes | 10,636 bytes |
+| Raw source | 29,781 bytes | 17,330 bytes | 47,111 bytes |
+| Default `.mpy` | 7,897 bytes | 3,964 bytes | 11,861 bytes |
+| Release `-O3` `.mpy` | 7,112 bytes | 3,509 bytes | 10,621 bytes |
 | Fresh-import heap | `before_csv - after_csv` | `after_csv - after_sniffer` | Sum of both deltas |
 
 The `.mpy` sizes were measured with `mpy-cross` 1.28.0rc0.post2, which
@@ -211,6 +211,14 @@ instead of constructing a complete encoded record. A returned row and its
 dictionary must still fit in RAM, and fields longer than the configured limit
 are rejected. See MicroPython's [constrained-memory guidance][constrained] for
 additional deployment techniques.
+
+When a row needs one sink callback, `writerow()` returns the exact object from
+`write()`, including for an empty encoded record passed as `write("")`. For a
+row streamed through multiple callbacks, integer results are summed; the final
+result is `None` if any callback returns a non-integer. A sink callback may
+synchronously call `writerow()` on the same writer, and the inner and outer
+return values remain independent. Streamed output can interleave at callback
+boundaries, and a sink error can leave chunks emitted before the failure.
 
 The dialect registry is process-local and retains one reference per registered
 name to a fixed-size immutable snapshot; snapshots can be shared. Registry
